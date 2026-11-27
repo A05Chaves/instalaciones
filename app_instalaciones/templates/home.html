@@ -107,6 +107,16 @@ App_Sesur
 
     {% endif %}
 
+    {% if es_comercial %}
+    <div class="col-12 col-md-6 col-xxl-3 home-module-card">
+        <div class="card h-100 border-0 shadow-sm"><div class="card-body d-flex flex-column">
+            <div class="mb-3"><span class="badge bg-primary mb-2">Fuerza comercial</span><h4 class="fw-bold">App comercial FUNEL</h4></div>
+            <p class="text-muted flex-grow-1">Oportunidades, visitas, compromisos y seguimiento comercial desde el celular.</p>
+            <a href="{% url 'portal_comercial' %}" class="btn btn-primary w-100"><i class="fas fa-mobile-alt me-1"></i>Mis gestiones</a>
+        </div></div>
+    </div>
+    {% endif %}
+
     {% if es_superusuario or es_administrador or es_coordinador or es_programador or es_almacen or es_facturacion or es_auditor %}
     <div class="col-12 col-md-6 col-xxl-3 home-module-card">
         <div class="card h-100 border-0 shadow-sm">

@@ -977,6 +977,19 @@ def _aplicar_novedad_operador(mantenimiento, datos, usuario, novedad_anterior):
 @require_POST
 def mantenimiento_actualizar(request, pk):
     m = get_object_or_404(Mantenimiento, pk=pk)
+    # Repara de inmediato registros creados por versiones antiguas de la tabla,
+    # donde una orden vacía podía guardarse como el texto "None" o "null".
+    if (m.orden or "").strip().lower() in {"none", "null"}:
+        m.orden = None
+        m.fecha_orden = None
+        m.orden_registrada_por = None
+        if m.estado_operativo == "FINALIZADO":
+            m.estado_operativo = (
+                "PENDIENTE_OMT" if m.fin_tecnico else "PENDIENTE"
+            )
+        m.save(update_fields=[
+            "orden", "fecha_orden", "orden_registrada_por", "estado_operativo"
+        ], permitir_estado_manual=True)
     if (
         not puede_gestionar_mantenimientos(request.user)
         and (
@@ -1036,6 +1049,7 @@ def mantenimiento_actualizar(request, pk):
         "hora_entrada", "hora_salida", "novedad", "observacion",
     }
     campos_recibidos = campos_editables.intersection(request.POST.keys())
+    campos_modificados = set()
     datos = model_to_dict(
         m,
         fields=[
@@ -1055,11 +1069,21 @@ def mantenimiento_actualizar(request, pk):
                 valor = ""
             datos[campo] = valor
 
+            actual = getattr(m, campo)
+            if campo == "tecnico":
+                valor_actual = str(m.tecnico_id or "")
+            elif hasattr(actual, "isoformat"):
+                valor_actual = actual.isoformat() if actual else ""
+            else:
+                valor_actual = str(actual or "")
+            if str(valor or "") != valor_actual:
+                campos_modificados.add(campo)
+
     form = MantenimientoForm(
         datos,
         instance=m,
         validar_reglas_negocio=bool(
-            {"tipo_servicio", "tipo_falla"}.intersection(campos_recibidos)
+            {"tipo_servicio", "tipo_falla"}.intersection(campos_modificados)
         ),
     )
     if not form.is_valid():
@@ -1069,21 +1093,21 @@ def mantenimiento_actualizar(request, pk):
         )
 
     m = form.save(commit=False)
-    campos_a_guardar = set(campos_recibidos)
-    if "tipo_servicio" in campos_recibidos:
+    campos_a_guardar = set(campos_modificados)
+    if "tipo_servicio" in campos_modificados:
         campos_a_guardar.add("tipo_falla")
-    error_horas = _aplicar_horas_manuales(m, request.POST)
-    if error_horas:
-        return JsonResponse({"ok": False, "error": error_horas}, status=400)
-    if {"hora_entrada", "hora_salida"}.intersection(campos_recibidos):
+    if {"hora_entrada", "hora_salida"}.intersection(campos_modificados):
+        error_horas = _aplicar_horas_manuales(m, request.POST)
+        if error_horas:
+            return JsonResponse({"ok": False, "error": error_horas}, status=400)
         campos_a_guardar.update({
             "realizado", "hora_entrada", "hora_salida",
             "inicio_tecnico", "fin_tecnico", "horas",
         })
-    _aplicar_novedad_operador(
-        m, request.POST, request.user, novedad_anterior
-    )
-    if "novedad" in campos_recibidos:
+    if "novedad" in campos_modificados:
+        _aplicar_novedad_operador(
+            m, request.POST, request.user, novedad_anterior
+        )
         campos_a_guardar.update({"novedad", "observacion"})
     if request.user.is_superuser:
         estado_manual = (request.POST.get("estado_operativo") or "").strip()
@@ -1133,10 +1157,11 @@ def mantenimiento_actualizar(request, pk):
         if m.estado_operativo == "PENDIENTE_OMT":
             m.estado_operativo = "FINALIZADO"
             campos_a_guardar.add("estado_operativo")
-    m.save(
-        permitir_estado_manual=request.user.is_superuser,
-        update_fields=sorted(campos_a_guardar),
-    )
+    if campos_a_guardar:
+        m.save(
+            permitir_estado_manual=request.user.is_superuser,
+            update_fields=sorted(campos_a_guardar),
+        )
     registrar_cambio_tecnico(m, tecnico_anterior, m.tecnico, request.user)
 
     return JsonResponse({
@@ -2690,6 +2715,7 @@ def configuracion_usuarios(request):
         'Auditor',
         'Tecnico',
         'Cotizaciones',
+        'Comercial',
         'Monitoreo',
         'Administrador Monitoreo',
     ]
@@ -2714,11 +2740,13 @@ def configuracion_usuarios(request):
         if accion == 'crear_usuario':
             formulario_creacion = UserCreationForm(request.POST)
             tecnico_id = request.POST.get('tecnico_id')
+            ejecutivo_id = request.POST.get('ejecutivo_id')
             grupos_seleccionados = Group.objects.filter(
                 id__in=grupos_creacion_seleccionados,
                 name__in=grupos_permitidos,
             )
             tecnico = None
+            ejecutivo = None
 
             if not grupos_seleccionados.exists():
                 formulario_creacion.add_error(None, "Debes seleccionar al menos un rol.")
@@ -2735,6 +2763,17 @@ def configuracion_usuarios(request):
                     None, "El rol Técnico debe estar vinculado a un técnico."
                 )
 
+            if ejecutivo_id:
+                ejecutivo = get_object_or_404(Ejecutivo, id=ejecutivo_id)
+                if ejecutivo.usuario:
+                    formulario_creacion.add_error(
+                        None, "Ese ejecutivo ya está vinculado a otro usuario."
+                    )
+            if grupos_seleccionados.filter(name='Comercial').exists() and not ejecutivo:
+                formulario_creacion.add_error(
+                    None, "El rol Comercial debe estar vinculado a un ejecutivo."
+                )
+
             if formulario_creacion.is_valid():
                 usuario = formulario_creacion.save(commit=False)
                 usuario.first_name = (request.POST.get('first_name') or '').strip()
@@ -2749,6 +2788,9 @@ def configuracion_usuarios(request):
                 if tecnico:
                     tecnico.usuario = usuario
                     tecnico.save(update_fields=['usuario'])
+                if ejecutivo:
+                    ejecutivo.usuario = usuario
+                    ejecutivo.save(update_fields=['usuario'])
 
                 messages.success(
                     request, f"Usuario {usuario.username} creado correctamente."
@@ -2768,6 +2810,7 @@ def configuracion_usuarios(request):
             if not grupo_ids and request.POST.get('grupo_id'):
                 grupo_ids = [request.POST.get('grupo_id')]
             tecnico_id = request.POST.get('tecnico_id')
+            ejecutivo_id = request.POST.get('ejecutivo_id')
 
             usuario = get_object_or_404(User, id=usuario_id)
             grupos_seleccionados = Group.objects.filter(
@@ -2787,6 +2830,15 @@ def configuracion_usuarios(request):
             if grupos_seleccionados.filter(name='Tecnico').exists() and not tecnico:
                 messages.error(request, "El rol Técnico debe estar vinculado a un técnico.")
                 return redirect('configuracion_usuarios')
+            ejecutivo = None
+            if ejecutivo_id:
+                ejecutivo = get_object_or_404(Ejecutivo, id=ejecutivo_id)
+                if ejecutivo.usuario and ejecutivo.usuario != usuario:
+                    messages.error(request, "Ese ejecutivo ya está vinculado a otro usuario.")
+                    return redirect('configuracion_usuarios')
+            if grupos_seleccionados.filter(name='Comercial').exists() and not ejecutivo:
+                messages.error(request, "El rol Comercial debe estar vinculado a un ejecutivo.")
+                return redirect('configuracion_usuarios')
             usuario.groups.set(grupos_seleccionados)
             for tecnico_anterior in Tecnico.objects.filter(usuario=usuario).exclude(pk=getattr(tecnico, "pk", None)):
                 tecnico_anterior.usuario = None
@@ -2794,6 +2846,12 @@ def configuracion_usuarios(request):
             if tecnico:
                 tecnico.usuario = usuario
                 tecnico.save(update_fields=["usuario"])
+            for ejecutivo_anterior in Ejecutivo.objects.filter(usuario=usuario).exclude(pk=getattr(ejecutivo, "pk", None)):
+                ejecutivo_anterior.usuario = None
+                ejecutivo_anterior.save(update_fields=["usuario"])
+            if ejecutivo:
+                ejecutivo.usuario = usuario
+                ejecutivo.save(update_fields=["usuario"])
 
             messages.success(
                 request,
@@ -2813,6 +2871,7 @@ def configuracion_usuarios(request):
         'usuarios': usuarios,
         'grupos': grupos,
         'tecnicos': Tecnico.objects.select_related("usuario").order_by("nombre"),
+        'ejecutivos': Ejecutivo.objects.select_related("usuario").order_by("nombre"),
         'formulario_creacion': formulario_creacion,
         'grupos_creacion_seleccionados': grupos_creacion_seleccionados,
         'configuracion_monitoreo_limitada': configuracion_monitoreo_limitada,

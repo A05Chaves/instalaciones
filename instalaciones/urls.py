@@ -54,6 +54,13 @@ urlpatterns = [
          name='listar_mantenimientos'),
     path('smartcheck/', smartcheck_views.listar_proyectos,
          name='smartcheck_listar'),
+    path('comercial/app/', smartcheck_views.portal_comercial,
+         name='portal_comercial'),
+    path(
+        'comercial/app/<int:pk>/gestion/',
+        smartcheck_views.registrar_gestion_comercial,
+        name='registrar_gestion_comercial',
+    ),
     path('smartcheck/nuevo/', smartcheck_views.crear_proyecto,
          name='smartcheck_crear'),
     path(

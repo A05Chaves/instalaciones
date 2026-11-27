@@ -8,7 +8,10 @@ from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
+
+from app_instalaciones.models.cuadroInstalaciones import Ejecutivo
 
 from app_instalaciones.models.smartcheck import (
     CotizacionProyectoComercial,
@@ -19,6 +22,7 @@ from app_instalaciones.models.smartcheck import (
     ProductoProyectoComercial,
     ProyectoSmartCheck,
     VisitaComercialFonel,
+    GestionComercial,
 )
 from app_instalaciones.models.smartcheck_forms import (
     ProductoProyectoComercialForm, ProyectoSmartCheckForm,
@@ -72,6 +76,144 @@ def puede_ver_smartcheck(user):
         puede_gestionar_smartcheck(user)
         or user.groups.filter(name__in=["Auditor", "Visor"]).exists()
     )
+
+
+def ejecutivo_usuario(user):
+    try:
+        return user.perfil_ejecutivo
+    except Ejecutivo.DoesNotExist:
+        return None
+
+
+def puede_usar_portal_comercial(user):
+    return (
+        puede_ver_smartcheck(user)
+        or user.groups.filter(name="Comercial").exists()
+        or ejecutivo_usuario(user) is not None
+    )
+
+
+def puede_gestionar_oportunidad(user, oportunidad):
+    if puede_gestionar_smartcheck(user):
+        return True
+    ejecutivo = ejecutivo_usuario(user)
+    return ejecutivo is not None and oportunidad.ejecutivo_id == ejecutivo.pk
+
+
+@login_required(login_url="login")
+@user_passes_test(puede_usar_portal_comercial, login_url="home")
+def portal_comercial(request):
+    ejecutivo = ejecutivo_usuario(request.user)
+    supervisor = puede_ver_smartcheck(request.user)
+    puede_gestionar = puede_gestionar_smartcheck(request.user) or ejecutivo is not None
+
+    if request.method == "POST":
+        if not puede_gestionar:
+            messages.error(request, "Tu perfil solo permite consultar la gestión comercial.")
+            return redirect("portal_comercial")
+        form_nueva = VisitaComercialFonelForm(request.POST)
+        if form_nueva.is_valid():
+            oportunidad = form_nueva.save(commit=False)
+            if ejecutivo and not puede_gestionar_smartcheck(request.user):
+                oportunidad.ejecutivo = ejecutivo
+            if not oportunidad.ejecutivo:
+                form_nueva.add_error("ejecutivo", "Selecciona el ejecutivo responsable.")
+            else:
+                oportunidad.creado_por = request.user
+                oportunidad.save()
+                messages.success(request, "Oportunidad comercial creada correctamente.")
+                return redirect("portal_comercial")
+    else:
+        form_nueva = VisitaComercialFonelForm(initial={
+            "fecha_visita": timezone.localdate(),
+            "ejecutivo": ejecutivo,
+            "etapa": "PROSPECTO",
+        })
+
+    busqueda = (request.GET.get("busqueda") or "").strip()
+    etapa = (request.GET.get("etapa") or "").strip()
+    base = VisitaComercialFonel.objects.select_related("ejecutivo").prefetch_related(
+        "gestiones__usuario"
+    )
+    if ejecutivo and not supervisor:
+        base = base.filter(ejecutivo=ejecutivo)
+
+    hoy = timezone.localdate()
+    resumen = {
+        "total": base.exclude(etapa__in=["GANADA", "PERDIDA"]).count(),
+        "gestiones_hoy": base.filter(proxima_gestion=hoy).count(),
+        "vencidas": base.filter(proxima_gestion__lt=hoy).exclude(
+            etapa__in=["GANADA", "PERDIDA"]
+        ).count(),
+        "forecast": base.filter(etapa="FORECAST").count(),
+    }
+    oportunidades = base
+    if busqueda:
+        oportunidades = oportunidades.filter(
+            Q(cliente__icontains=busqueda)
+            | Q(contacto__icontains=busqueda)
+            | Q(ciudad__icontains=busqueda)
+            | Q(necesidad__icontains=busqueda)
+        )
+    if etapa:
+        oportunidades = oportunidades.filter(etapa=etapa)
+
+    return render(request, "smartcheck/portal_comercial.html", {
+        "oportunidades": oportunidades,
+        "form_nueva": form_nueva,
+        "ejecutivo_actual": ejecutivo,
+        "es_supervisor_comercial": supervisor,
+        "puede_gestionar_portal": puede_gestionar,
+        "busqueda": busqueda,
+        "etapa_filtro": etapa,
+        "etapas": VisitaComercialFonel.ETAPAS,
+        "tipos_gestion": GestionComercial.TIPOS,
+        "fecha_hoy": hoy,
+        **resumen,
+    })
+
+
+@login_required(login_url="login")
+@user_passes_test(puede_usar_portal_comercial, login_url="home")
+@require_POST
+def registrar_gestion_comercial(request, pk):
+    oportunidad = get_object_or_404(VisitaComercialFonel, pk=pk)
+    if not puede_gestionar_oportunidad(request.user, oportunidad):
+        messages.error(request, "No tienes permiso para gestionar esta oportunidad.")
+        return redirect("portal_comercial")
+
+    tipo = (request.POST.get("tipo") or "").strip().upper()
+    nota = (request.POST.get("nota") or "").strip()
+    etapa_nueva = (request.POST.get("etapa") or oportunidad.etapa).strip().upper()
+    proxima_gestion = parse_date(request.POST.get("proxima_gestion") or "")
+    if tipo not in dict(GestionComercial.TIPOS):
+        messages.error(request, "Selecciona un tipo de gestión válido.")
+    elif etapa_nueva not in dict(VisitaComercialFonel.ETAPAS):
+        messages.error(request, "Selecciona una etapa comercial válida.")
+    elif not nota:
+        messages.error(request, "Escribe el resultado de la gestión realizada.")
+    else:
+        etapa_anterior = oportunidad.etapa
+        GestionComercial.objects.create(
+            oportunidad=oportunidad,
+            tipo=tipo,
+            nota=nota.upper(),
+            etapa_anterior=etapa_anterior,
+            etapa_nueva=etapa_nueva,
+            proxima_gestion=proxima_gestion,
+            usuario=request.user,
+        )
+        oportunidad.etapa = etapa_nueva
+        oportunidad.proxima_gestion = proxima_gestion
+        oportunidad.compromiso = nota
+        campos = ["etapa", "proxima_gestion", "compromiso", "actualizado"]
+        if etapa_nueva == "FORECAST" and etapa_anterior != "FORECAST":
+            oportunidad.fecha_forecast = timezone.now()
+            oportunidad.pasado_forecast_por = request.user
+            campos.extend(["fecha_forecast", "pasado_forecast_por"])
+        oportunidad.save(update_fields=campos)
+        messages.success(request, "Gestión comercial registrada correctamente.")
+    return redirect("portal_comercial")
 
 
 def sincronizar_checklist(proyecto):

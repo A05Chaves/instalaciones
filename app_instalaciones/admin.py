@@ -29,6 +29,7 @@ from app_instalaciones.models.cuadroInstalaciones import (
     Tecnico,
 )
 from app_instalaciones.models.cuadroInstalaciones import Ciudad
+from app_instalaciones.models.smartcheck import GestionComercial, VisitaComercialFonel
 
 admin.site.register(CuadroInsta)
 admin.site.register(RegistroImportacion)
@@ -37,6 +38,8 @@ admin.site.register(Tecnico)
 admin.site.register(Ejecutivo)
 admin.site.register(Ciudad)
 admin.site.register(CorteIndicadorCotizacion)
+admin.site.register(VisitaComercialFonel)
+admin.site.register(GestionComercial)
 
 
 class SeguimientoCotizacionTecnicaInline(admin.TabularInline):

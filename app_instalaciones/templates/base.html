@@ -278,13 +278,18 @@
             </li>
             {% endif %}
 
-            {% if request.user.is_superuser or es_administrador or es_coordinador or es_cotizaciones or es_auditor %}
+            {% if request.user.is_superuser or es_administrador or es_coordinador or es_cotizaciones or es_comercial or es_auditor %}
             <li class="nav-item dropdown">
-              <a class="nav-link dropdown-toggle {% if request.resolver_match.url_name|slice:':10' == 'smartcheck' or request.resolver_match.url_name == 'listar_cotizaciones_tecnicas' %}active{% endif %}"
+              <a class="nav-link dropdown-toggle {% if request.resolver_match.url_name|slice:':10' == 'smartcheck' or request.resolver_match.url_name == 'listar_cotizaciones_tecnicas' or request.resolver_match.url_name == 'portal_comercial' or request.resolver_match.url_name == 'registrar_gestion_comercial' %}active{% endif %}"
                  href="#" id="comercialDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                 <i class="fas fa-briefcase me-1"></i> Gestión comercial
               </a>
               <ul class="dropdown-menu" aria-labelledby="comercialDropdown">
+                {% if request.user.is_superuser or es_administrador or es_coordinador or es_comercial or es_auditor %}
+                <li><a class="dropdown-item {% if request.resolver_match.url_name == 'portal_comercial' %}active{% endif %}" href="{% url 'portal_comercial' %}">
+                  <i class="fas fa-mobile-alt fa-fw me-2"></i>App comercial FUNEL
+                </a></li>
+                {% endif %}
                 {% if request.user.is_superuser or es_administrador or es_coordinador or es_auditor %}
                 <li><a class="dropdown-item {% if request.resolver_match.url_name|slice:':10' == 'smartcheck' %}active{% endif %}" href="{% url 'smartcheck_listar' %}">
                   <i class="fas fa-clipboard-check fa-fw me-2"></i>Proyectos comerciales

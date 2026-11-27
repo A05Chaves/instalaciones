@@ -9,7 +9,7 @@ from .cuadroInstalaciones import (
 from .smartcheck import (
     CotizacionProyectoComercial, ItemChecklistSmartCheck,
     ItemCotizacionProyectoComercial, ItemKitProyectoComercial,
-    KitProyectoComercial, ProductoProyectoComercial, ProyectoSmartCheck,
-    VisitaComercialFonel,
+    GestionComercial, KitProyectoComercial, ProductoProyectoComercial,
+    ProyectoSmartCheck, VisitaComercialFonel,
 )
 from .auditoria import RegistroAuditoria

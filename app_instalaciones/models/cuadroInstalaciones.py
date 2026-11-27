@@ -94,6 +94,14 @@ class RotacionTecnicoDisponible(models.Model):
 
 class Ejecutivo(models.Model):
     nombre = models.CharField(max_length=100, unique=True)
+    usuario = models.OneToOneField(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="perfil_ejecutivo",
+        help_text="Usuario que ingresará al portal comercial móvil.",
+    )
 
     def __str__(self):
         return str(self.nombre or "Ejecutivo sin nombre")

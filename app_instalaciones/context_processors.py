@@ -11,6 +11,12 @@ def permisos_usuario(request):
         name='Administrador Monitoreo'
     ).exists()
     es_auditor = user.groups.filter(name__in=['Auditor', 'Visor']).exists()
+    # El vínculo con un ejecutivo también habilita el portal. Así los
+    # comerciales que ya existen en la base no necesitan un registro paralelo.
+    es_comercial = (
+        user.groups.filter(name='Comercial').exists()
+        or hasattr(user, 'perfil_ejecutivo')
+    )
     cotizaciones_nuevas = 0
     if user.is_superuser or es_cotizaciones:
         from app_instalaciones.models import CotizacionServicioTecnico
@@ -43,6 +49,7 @@ def permisos_usuario(request):
         ).exists(),
 
         'es_cotizaciones': es_cotizaciones,
+        'es_comercial': es_comercial,
 
         'es_monitoreo': es_monitoreo,
 

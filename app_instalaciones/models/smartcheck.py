@@ -139,8 +139,8 @@ class VisitaComercialFonel(models.Model):
 
     class Meta:
         ordering = ["-fecha_visita", "-pk"]
-        verbose_name = "Visita comercial Fonel"
-        verbose_name_plural = "Visitas comerciales Fonel"
+        verbose_name = "Visita comercial FUNEL"
+        verbose_name_plural = "Visitas comerciales FUNEL"
 
     def __str__(self):
         return f"{self.cliente} - {self.fecha_visita}"
@@ -155,6 +155,46 @@ class VisitaComercialFonel(models.Model):
             if isinstance(valor, str):
                 setattr(self, campo, valor.upper())
         super().save(*args, **kwargs)
+
+
+class GestionComercial(models.Model):
+    TIPOS = [
+        ("LLAMADA", "Llamada"),
+        ("VISITA", "Visita"),
+        ("WHATSAPP", "WhatsApp"),
+        ("CORREO", "Correo"),
+        ("REUNION", "Reunión"),
+        ("OTRO", "Otro"),
+    ]
+    oportunidad = models.ForeignKey(
+        VisitaComercialFonel,
+        on_delete=models.CASCADE,
+        related_name="gestiones",
+    )
+    tipo = models.CharField(max_length=20, choices=TIPOS)
+    nota = models.TextField()
+    etapa_anterior = models.CharField(
+        max_length=30, choices=VisitaComercialFonel.ETAPAS, blank=True
+    )
+    etapa_nueva = models.CharField(
+        max_length=30, choices=VisitaComercialFonel.ETAPAS, blank=True
+    )
+    proxima_gestion = models.DateField(null=True, blank=True)
+    usuario = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="gestiones_comerciales_registradas",
+    )
+    fecha = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-fecha", "-pk"]
+        verbose_name = "gestión comercial"
+        verbose_name_plural = "gestiones comerciales"
+
+    def __str__(self):
+        return f"{self.oportunidad.cliente} - {self.get_tipo_display()}"
 
 
 class ItemChecklistSmartCheck(models.Model):

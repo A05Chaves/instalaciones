@@ -21,7 +21,7 @@ from app_instalaciones.models import (
     RotacionTecnicoDisponible, Tecnico, ItemChecklistSmartCheck,
     ItemKitProyectoComercial, KitProyectoComercial,
     ProductoProyectoComercial, ProyectoSmartCheck, RegistroAuditoria,
-    VisitaComercialFonel,
+    GestionComercial, VisitaComercialFonel,
 )
 from app_instalaciones.home_views.user_views import registrar_cambio_tecnico
 from app_instalaciones.home_views.user_views import indicadores_ocupacion_tecnicos
@@ -517,6 +517,47 @@ class ListaMantenimientosTests(TestCase):
         self.assertFalse(mantenimiento.orden)
         self.assertIsNone(mantenimiento.fecha_orden)
         self.assertEqual(mantenimiento.estado_operativo, "PENDIENTE")
+
+    def test_asignar_tecnico_con_fila_completa_ignora_orden_none_y_notifica(self):
+        mantenimiento = Mantenimiento.objects.get(codigo="COD-001")
+        tecnico = Tecnico.objects.create(nombre="Técnico notificado")
+        Mantenimiento.objects.filter(pk=mantenimiento.pk).update(
+            orden="None",
+            fecha_orden=timezone.now(),
+        )
+        mantenimiento.refresh_from_db()
+
+        response = self.client.post(
+            reverse("mantenimiento_actualizar", args=[mantenimiento.pk]),
+            {
+                "codigo": mantenimiento.codigo,
+                "cliente": mantenimiento.cliente,
+                "ciudad": mantenimiento.ciudad,
+                "direccion": mantenimiento.direccion,
+                "tipo_servicio": mantenimiento.tipo_servicio,
+                "tipo_falla": mantenimiento.tipo_falla or "",
+                "observacion": mantenimiento.observacion or "",
+                "novedad": mantenimiento.novedad or "",
+                "tecnico": str(tecnico.pk),
+                "fecha_programada": "",
+                "hora_entrada": "",
+                "hora_salida": "",
+                "orden": "None",
+                "realizado": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        mantenimiento.refresh_from_db()
+        self.assertEqual(mantenimiento.tecnico, tecnico)
+        self.assertFalse(mantenimiento.orden)
+        self.assertIsNone(mantenimiento.fecha_orden)
+        self.assertEqual(mantenimiento.estado_operativo, "PENDIENTE")
+        self.assertTrue(NotificacionTecnico.objects.filter(
+            tecnico=tecnico,
+            mantenimiento=mantenimiento,
+            tipo="ASIGNACION",
+        ).exists())
 
     def test_orden_vacia_no_se_renderiza_como_none(self):
         response = self.client.get(reverse("listar_mantenimientos"))
@@ -1843,6 +1884,54 @@ class SmartCheckTests(TestCase):
         visita.refresh_from_db()
         self.assertRedirects(respuesta, reverse("smartcheck_visitas"))
         self.assertEqual(visita.etapa, "NEGOCIACION")
+
+    def test_ejecutivo_existente_accede_y_solo_gestiona_sus_oportunidades(self):
+        comercial = User.objects.create_user(
+            "comercial_movil", "comercial@example.com", "Clave-12345"
+        )
+        ejecutivo = Ejecutivo.objects.create(
+            nombre="EJECUTIVO APP", usuario=comercial
+        )
+        otro_ejecutivo = Ejecutivo.objects.create(nombre="OTRO EJECUTIVO")
+        propia = VisitaComercialFonel.objects.create(
+            cliente="CLIENTE PROPIO",
+            ejecutivo=ejecutivo,
+            fecha_visita=date(2026, 11, 23),
+            proxima_gestion=date(2026, 11, 23),
+        )
+        VisitaComercialFonel.objects.create(
+            cliente="CLIENTE AJENO",
+            ejecutivo=otro_ejecutivo,
+            fecha_visita=date(2026, 11, 23),
+        )
+        self.client.force_login(comercial)
+
+        inicio = self.client.get(reverse("home"))
+        portal = self.client.get(reverse("portal_comercial"))
+
+        self.assertContains(inicio, "App comercial FUNEL")
+        self.assertEqual(portal.status_code, 200)
+        self.assertContains(portal, "CLIENTE PROPIO")
+        self.assertNotContains(portal, "CLIENTE AJENO")
+        self.assertContains(portal, ">1</div>", html=False)
+
+        respuesta = self.client.post(
+            reverse("registrar_gestion_comercial", args=[propia.pk]),
+            {
+                "tipo": "LLAMADA",
+                "nota": "cliente solicita propuesta",
+                "etapa": "FORECAST",
+                "proxima_gestion": "2026-11-30",
+            },
+        )
+        propia.refresh_from_db()
+        gestion = GestionComercial.objects.get(oportunidad=propia)
+
+        self.assertRedirects(respuesta, reverse("portal_comercial"))
+        self.assertEqual(propia.etapa, "FORECAST")
+        self.assertEqual(propia.proxima_gestion, date(2026, 11, 30))
+        self.assertEqual(propia.pasado_forecast_por, comercial)
+        self.assertEqual(gestion.nota, "CLIENTE SOLICITA PROPUESTA")
 
     def test_crea_proyecto_y_genera_checklist_por_sistemas(self):
         response = self.client.post(reverse("smartcheck_crear"), {

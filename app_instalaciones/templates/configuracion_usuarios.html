@@ -120,6 +120,17 @@ Configuración de usuarios
                     {% endfor %}
                 </select>
             </div>
+            <div class="col-12 col-md-5">
+                <label class="form-label fw-semibold">Vincular ejecutivo comercial (opcional)</label>
+                <select name="ejecutivo_id" class="form-select">
+                    <option value="">Sin ejecutivo vinculado</option>
+                    {% for ejecutivo in ejecutivos %}
+                        {% if not ejecutivo.usuario_id %}
+                        <option value="{{ ejecutivo.id }}" {% if request.POST.ejecutivo_id == ejecutivo.id|stringformat:'s' %}selected{% endif %}>{{ ejecutivo.nombre }}</option>
+                        {% endif %}
+                    {% endfor %}
+                </select>
+            </div>
             {% endif %}
             <div class="col-12 col-md-3 d-flex align-items-end">
                 <button type="submit" class="btn btn-primary w-100">
@@ -146,7 +157,7 @@ Configuración de usuarios
                         <th>Nombre</th>
                         <th>Correo</th>
                         <th>Rol actual</th>
-                        <th>Asignar rol y técnico</th>
+                        <th>Asignar rol, técnico y ejecutivo</th>
                     </tr>
                 </thead>
 
@@ -199,6 +210,17 @@ Configuración de usuarios
                                                 {% if tecnico.usuario_id == usuario.id %}selected{% endif %}
                                                 {% if tecnico.usuario_id and tecnico.usuario_id != usuario.id %}disabled{% endif %}>
                                                 {{ tecnico.nombre }}{% if tecnico.usuario_id and tecnico.usuario_id != usuario.id %} (ocupado){% endif %}
+                                            </option>
+                                        {% endfor %}
+                                    </select>
+
+                                    <select name="ejecutivo_id" class="form-select form-select-sm">
+                                        <option value="">Sin ejecutivo vinculado</option>
+                                        {% for ejecutivo in ejecutivos %}
+                                            <option value="{{ ejecutivo.id }}"
+                                                {% if ejecutivo.usuario_id == usuario.id %}selected{% endif %}
+                                                {% if ejecutivo.usuario_id and ejecutivo.usuario_id != usuario.id %}disabled{% endif %}>
+                                                {{ ejecutivo.nombre }}{% if ejecutivo.usuario_id and ejecutivo.usuario_id != usuario.id %} (ocupado){% endif %}
                                             </option>
                                         {% endfor %}
                                     </select>
