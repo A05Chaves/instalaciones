@@ -2,11 +2,16 @@
 from django.contrib import admin
 from django.urls import path
 from app_instalaciones.home_views import smartcheck_views, views, user_views
+from app_instalaciones.home_views import actas
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.views import LogoutView
 
 
 urlpatterns = [
+    path('operacion/actas/', actas.listado, name='actas_entrega'),
+    path('operacion/actas/video/nueva/', actas.nueva, name='acta_video_nueva'),
+    path('operacion/actas/video/<int:pk>/', actas.detalle, name='acta_video'),
+    path('operacion/actas/video/<int:pk>/pdf/', actas.pdf, name='acta_video_pdf'),
     path('admin/', admin.site.urls),
     path('', views.home, name='home'),
     path('registro_inst/', views.registro_inst, name='registro_inst'),

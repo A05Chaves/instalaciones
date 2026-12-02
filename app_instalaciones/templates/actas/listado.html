@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block titulo %}Actas de entrega{% endblock %}
+{% block content %}
+<h1 class="h3">Actas de entrega</h1>
+<details open class="card p-3">
+  <summary class="fw-bold">Videovigilancia</summary>
+  {% if captura %}
+  <form method="post" action="{% url 'acta_video_nueva' %}" class="my-3 d-flex flex-wrap gap-2">
+    {% csrf_token %}
+    <input type="search" id="buscar-pvg" class="form-control w-auto mw-100" placeholder="Buscar por PVG" aria-label="Buscar por PVG" inputmode="numeric">
+    <select id="instalacion-acta" class="form-select w-auto mw-100" name="instalacion" aria-label="Instalación asignada" required>
+      <option value="">Selecciona una instalación</option>
+      {% for i in instalaciones %}<option value="{{ i.pk }}" data-pvg="{{ i.pvg|default_if_none:'' }}">{% if i.pvg is not None %}PVG {{ i.pvg }}{% else %}Sin PVG{% endif %} · {{ i.cliente|default:"Sin cliente" }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary">Crear o continuar borrador</button>
+  </form>
+  <script>
+    (() => {
+      const buscar = document.getElementById('buscar-pvg');
+      const selector = document.getElementById('instalacion-acta');
+      const inicial = selector.options[0];
+      const instalaciones = Array.from(selector.options).slice(1);
+      buscar.addEventListener('input', () => {
+        const pvg = buscar.value.trim();
+        const anterior = selector.value;
+        const resultados = instalaciones.filter(opcion => opcion.dataset.pvg.includes(pvg));
+        inicial.textContent = resultados.length ? 'Selecciona una instalación' : 'No se encontraron instalaciones';
+        selector.replaceChildren(inicial, ...resultados);
+        selector.value = resultados.some(opcion => opcion.value === anterior) ? anterior
+          : pvg && resultados.length === 1 ? resultados[0].value : '';
+      });
+      buscar.addEventListener('keydown', evento => {
+        if (evento.key === 'Enter') {
+          evento.preventDefault();
+          selector.focus();
+        }
+      });
+    })();
+  </script>
+  {% endif %}
+  <form class="my-3 d-flex gap-2">
+    <select class="form-select w-auto" name="estado" aria-label="Estado">
+      <option value="">Todos los estados</option>
+      <option value="borrador" {% if estado == 'borrador' %}selected{% endif %}>Borrador</option>
+      <option value="pendiente" {% if estado == 'pendiente' %}selected{% endif %}>Pendiente de legalización</option>
+      <option value="legalizada" {% if estado == 'legalizada' %}selected{% endif %}>Legalizada</option>
+    </select>
+    <button class="btn btn-outline-primary">Filtrar</button>
+  </form>
+  <div class="table-responsive"><table class="table align-middle">
+    <thead><tr><th>Acta</th><th>Orden</th><th>Cliente</th><th>Estado</th><th>Entrega</th><th>Acciones</th></tr></thead>
+    <tbody>{% for acta in pagina %}
+      <tr><td>{{ acta.pk }}</td><td>{{ acta.datos.orden }}</td><td>{{ acta.datos.cliente }}</td>
+      <td>{{ acta.estado }}</td><td>{{ acta.entregada|date:"d/m/Y H:i" }}</td>
+      <td><a href="{% url 'acta_video' acta.pk %}">Abrir</a> · <a href="{% url 'acta_video_pdf' acta.pk %}">Descargar PDF</a></td></tr>
+    {% empty %}<tr><td colspan="6">No hay actas para mostrar.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="d-flex gap-3">
+    {% if pagina.has_previous %}<a href="?estado={{ estado|urlencode }}&amp;pagina={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+    <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+    {% if pagina.has_next %}<a href="?estado={{ estado|urlencode }}&amp;pagina={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
+  </div>
+</details>
+{% endblock %}

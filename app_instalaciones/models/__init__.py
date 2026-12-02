@@ -13,3 +13,4 @@ from .smartcheck import (
     ProyectoSmartCheck, VisitaComercialFonel,
 )
 from .auditoria import RegistroAuditoria
+from .actas import ActaVideovigilancia

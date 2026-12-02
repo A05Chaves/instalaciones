@@ -2716,6 +2716,8 @@ def configuracion_usuarios(request):
         'Tecnico',
         'Cotizaciones',
         'Comercial',
+        'Actas Videovigilancia',
+        'Legalizar Actas',
         'Monitoreo',
         'Administrador Monitoreo',
     ]

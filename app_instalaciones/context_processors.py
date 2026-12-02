@@ -26,6 +26,9 @@ def permisos_usuario(request):
         ).count()
 
     return {
+        'acceso_actas': user.is_superuser or user.groups.filter(name__in=[
+            'Actas Videovigilancia', 'Legalizar Actas', 'Auditor', 'Visor',
+        ]).exists(),
         'es_superusuario': user.is_superuser,
 
         'es_administrador': user.groups.filter(
