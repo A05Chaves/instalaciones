@@ -28,12 +28,18 @@ class ActasTests(TestCase):
         self.assertContains(self.client.get(detalle), "Vista preliminar")
         trazo = [[[0.1, 0.2], [0.5, 0.6]]]
         datos = dict(acta.datos, direccion="Calle 1", cargo_entrega="Técnico",
-                     recibe="Cliente", cargo_recibe="Encargado", pruebas="Grabación correcta",
-                     equipos=[dict(tipo="Cámara domo", referencia="REF", serial="SN1", ubicacion="Entrada")],
+                     documento_entrega="10101", recibe="Cliente", cargo_recibe="Encargado",
+                     documento_recibe="20202", pruebas="Grabación correcta",
+                     equipos=[dict(tipo="Cámara domo", referencia="REF", serial="SN1",
+                                   serial_interno="INV1", ubicacion="Entrada"),
+                              dict(tipo="Rack", referencia="REF2", ubicacion="Cuarto técnico",
+                                   descripcion="Armario mural sin etiqueta")],
                      firma_entrega=trazo, firma_recibe=trazo)
         def post(accion, contenido):
             return self.client.post(detalle, {"accion": accion, "datos": json.dumps(contenido)})
         self.assertEqual(post("finalizar", dict(datos, equipos=datos["equipos"] * 2)).status_code, 400)
+        self.assertEqual(post("finalizar", dict(datos, equipos=[dict(datos["equipos"][1], descripcion="")])).status_code, 400)
+        self.assertEqual(post("finalizar", dict(datos, documento_recibe="")).status_code, 400)
         self.assertEqual(post("finalizar", datos).status_code, 302)
         acta.refresh_from_db()
         original = acta.datos
@@ -43,7 +49,9 @@ class ActasTests(TestCase):
         self.client.force_login(ajeno)
         self.assertEqual(self.client.get(pdf).status_code, 404)
         self.client.force_login(almacen)
-        self.assertEqual(post("legalizar", {"firma": trazo, "cliente": "Otro"}).status_code, 302)
+        self.assertEqual(post("legalizar", {"firma": trazo}).status_code, 400)
+        self.assertEqual(post("legalizar", {"firma": trazo, "nombre": "Almacén", "cargo": "Auxiliar",
+                                           "documento": "30303", "cliente": "Otro"}).status_code, 302)
         acta.refresh_from_db()
         self.assertEqual(acta.estado, "Legalizada")
         self.assertEqual(acta.datos, original)
@@ -51,4 +59,5 @@ class ActasTests(TestCase):
         respuesta = self.client.get(pdf)
         texto = "\n".join(p.extract_text() for p in PdfReader(BytesIO(b"".join(respuesta.streaming_content))).pages)
         self.assertIn("SN1", texto)
-        self.assertIn("almacen_acta", texto)
+        self.assertIn("INV1", texto)
+        self.assertIn("30303", texto)

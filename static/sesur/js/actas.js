@@ -49,9 +49,14 @@
   el('firma-aceptar').onclick = () => {
     const valida = trazos.filter(t => t.some(([x,y]) => x !== t[0][0] || y !== t[0][1]));
     if (!valida.length) return alert('Dibuja la firma antes de confirmar.');
+    const identidad = {};
+    if (destino === 'legalizar') {
+      document.querySelectorAll('[data-legaliza]').forEach(n => identidad[n.dataset.legaliza] = n.value.trim());
+      if (Object.values(identidad).some(v => !v)) return alert('Completa nombre, cargo y documento.');
+    }
     dialog.close();
     if (destino === 'legalizar') {
-      if (confirm('¿Confirmas la legalización definitiva de esta acta?')) enviar('legalizar', {firma: valida});
+      if (confirm('¿Confirmas la legalización definitiva de esta acta?')) enviar('legalizar', {...identidad, firma: valida});
     } else {
       datos[destino] = valida;
       boton.textContent = destino === 'firma_entrega' ? 'Entrega: firmada' : 'Recepción: firmada';
@@ -109,14 +114,14 @@
     grupo.dataset.tipo = f.tipo;
     const titulo = document.createElement('legend');
     titulo.className = 'h6'; titulo.textContent = f.tipo; grupo.append(titulo);
-    for (const [k, nombre] of Object.entries({referencia:'Referencia',serial:'Serial',ubicacion:'Ubicación'})) {
+    for (const [k, nombre] of Object.entries({referencia:'Referencia',serial:'Serial del equipo',serial_interno:'Serial interno (opcional)',ubicacion:'Ubicación',descripcion:'Descripción (obligatoria si no tiene serial del equipo)'})) {
       const label = document.createElement('label'), input = document.createElement('input');
       label.className = 'd-block mb-2'; label.textContent = nombre;
       input.className = 'form-control'; input.maxLength = 160;
       input.dataset.equipo = k; input.value = f[k] || '';
       input.addEventListener('input', invalidar);
       label.append(input); grupo.append(label);
-      if (k === 'serial') {
+      if (k === 'serial' || k === 'serial_interno') {
         const scan = document.createElement('button');
         scan.className = 'btn btn-sm btn-outline-primary mb-2';
         scan.textContent = 'Escanear serial'; scan.onclick = () => escanear(input);
@@ -145,16 +150,16 @@
   el('borrador').onclick = () => { recoger(); enviar('borrador', datos); };
   el('revisar').onclick = () => {
     recoger();
-    const seriales = datos.equipos.map(f => f.serial.toLowerCase());
+    const series = ['serial', 'serial_interno'].map(k => datos.equipos.map(f => f[k].toLowerCase()).filter(Boolean));
     if (campos.some(n => !n.value.trim() && n.parentElement.firstChild.textContent.includes('*'))
-        || !seriales.length || new Set(seriales).size !== seriales.length
-        || datos.equipos.some(f => Object.values(f).some(v => !v))
+        || !datos.equipos.length || series.some(s => new Set(s).size !== s.length)
+        || datos.equipos.some(f => !f.referencia || !f.ubicacion || (!f.serial && !f.descripcion))
         || !datos.firma_entrega || !datos.firma_recibe) {
-      return alert('Completa los campos obligatorios, los equipos sin seriales repetidos y ambas firmas.');
+      return alert('Completa los datos y las firmas. Cada equipo requiere referencia, ubicación y serial o descripción. No repitas seriales.');
     }
     el('revision-datos').textContent = [
       ...campos.map(n => n.parentElement.firstChild.textContent.trim() + ': ' + n.value),
-      ...datos.equipos.map(f => [f.tipo, f.referencia, f.serial, f.ubicacion].join(' · ')),
+      ...datos.equipos.map(f => [f.tipo, f.referencia, 'Serial: ' + (f.serial || '—'), 'Interno: ' + (f.serial_interno || '—'), f.ubicacion, f.descripcion].join(' · ')),
       'Firmas de entrega y recepción: registradas',
     ].join('\n');
     el('revision').showModal();

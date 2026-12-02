@@ -20,6 +20,11 @@
   </form>
   <dialog id="firma-dialog" class="rounded border p-3" style="width:min(95vw,540px)">
     <h2 class="h5">Firma en el recuadro</h2>
+    {% if legalizar %}
+    <label class="d-block mb-2">Nombre <input data-legaliza="nombre" class="form-control" maxlength="160" value="{{ request.user.get_full_name }}"></label>
+    <label class="d-block mb-2">Cargo <input data-legaliza="cargo" class="form-control" maxlength="160"></label>
+    <label class="d-block mb-2">Documento de identidad <input data-legaliza="documento" class="form-control" maxlength="160"></label>
+    {% endif %}
     <canvas id="firma-lienzo" width="500" height="180" class="border w-100" style="touch-action:none;background:#fff" aria-label="Recuadro de firma"></canvas>
     <div class="d-flex flex-wrap gap-2">
       <button class="btn btn-secondary" id="firma-cancelar">Cancelar</button>
@@ -71,8 +76,8 @@
     <dt class="col-sm-4">{{ etiqueta }}</dt><dd class="col-sm-8" data-lectura="{{ k }}"></dd>
   {% endfor %}</dl>
   <div class="table-responsive"><table class="table">
-    <thead><tr><th>Equipo</th><th>Referencia</th><th>Serial</th><th>Ubicación</th></tr></thead>
-    <tbody>{% for f in acta.datos.equipos %}<tr><td>{{ f.tipo }}</td><td>{{ f.referencia }}</td><td>{{ f.serial }}</td><td>{{ f.ubicacion }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>Equipo</th><th>Referencia</th><th>Serial del equipo</th><th>Serial interno</th><th>Ubicación</th><th>Descripción</th></tr></thead>
+    <tbody>{% for f in acta.datos.equipos %}<tr><td>{{ f.tipo }}</td><td>{{ f.referencia }}</td><td>{{ f.serial }}</td><td>{{ f.serial_interno }}</td><td>{{ f.ubicacion }}</td><td>{{ f.descripcion }}</td></tr>{% endfor %}</tbody>
   </table></div>
   <p>Entrega: {{ acta.entregada|date:"d/m/Y H:i" }}</p>
   {% if acta.entregada %}
@@ -80,6 +85,7 @@
     <div class="col-sm-4">Firma de entrega<canvas data-ver-firma="firma_entrega" width="250" height="90" class="w-100 border bg-white"></canvas></div>
     <div class="col-sm-4">Firma de recepción<canvas data-ver-firma="firma_recibe" width="250" height="90" class="w-100 border bg-white"></canvas></div>
     {% if acta.legalizada %}<div class="col-sm-4">Legalizó {{ acta.legalizacion.nombre }} · {{ acta.legalizada|date:"d/m/Y H:i" }}
+    <div>{{ acta.legalizacion.cargo }} · {{ acta.legalizacion.documento }}</div>
     <canvas data-ver-firma="firma_legalizacion" width="250" height="90" class="w-100 border bg-white"></canvas></div>{% endif %}
   </div>{% endif %}
   {% if legalizar %}<button class="btn btn-success align-self-start mt-3" data-firma="legalizar">Firmar legalización</button>{% endif %}

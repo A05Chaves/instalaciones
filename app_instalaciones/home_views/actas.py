@@ -24,12 +24,14 @@ EQUIPOS = ("Cámara térmica", "Cámara domo", "Cámara bala", "Cámara PTZ",
 CAMPOS = {
     "orden": "N.º de orden", "cliente": "Razón social", "direccion": "Dirección",
     "pvg": "PVG", "punto": "Sede o punto", "entrega": "Quién entrega",
-    "cargo_entrega": "Cargo de quien entrega", "recibe": "Quién recibe",
-    "cargo_recibe": "Cargo de quien recibe", "pruebas": "Pruebas realizadas",
+    "cargo_entrega": "Cargo de quien entrega", "documento_entrega": "Documento de quien entrega",
+    "recibe": "Quién recibe", "cargo_recibe": "Cargo de quien recibe",
+    "documento_recibe": "Documento de quien recibe", "pruebas": "Pruebas realizadas",
     "pendientes": "Pendientes u observaciones", "materiales": "Materiales sin serial",
 }
 OBLIGATORIOS = ("orden", "cliente", "direccion", "entrega", "cargo_entrega",
-                "recibe", "cargo_recibe", "pruebas")
+                "documento_entrega", "recibe", "cargo_recibe", "documento_recibe", "pruebas")
+EQUIPO_CAMPOS = ("tipo", "referencia", "serial", "serial_interno", "ubicacion", "descripcion")
 
 
 def rol(user, *nombres):
@@ -122,11 +124,12 @@ def detalle(request, pk):
             if not isinstance(datos, dict):
                 raise ValueError
             if accion == "legalizar" and legalizar:
-                if not firma(datos.get("firma")):
-                    return HttpResponseBadRequest("La firma de legalización es obligatoria.")
+                identidad = {k: str(datos.get(k) or "").strip()[:160] for k in ("nombre", "cargo", "documento")}
+                if not all(identidad.values()) or not firma(datos.get("firma")):
+                    return HttpResponseBadRequest("Nombre, cargo, documento y firma de legalización son obligatorios.")
                 acta.legalizacion = {
                     "firma": datos["firma"], "usuario_id": request.user.pk,
-                    "nombre": request.user.get_full_name() or request.user.username,
+                    **identidad,
                 }
                 acta.legalizada = timezone.now()
                 acta.save(update_fields=["legalizacion", "legalizada"])
@@ -136,16 +139,18 @@ def detalle(request, pk):
                 if not isinstance(filas, list) or len(filas) > 200:
                     raise ValueError
                 limpio["equipos"] = [
-                    {k: str(f.get(k) or "").strip()[:160] for k in ("tipo", "referencia", "serial", "ubicacion")}
+                    {k: str(f.get(k) or "").strip()[:160] for k in EQUIPO_CAMPOS}
                     for f in filas
                 ]
                 if any(f["tipo"] not in EQUIPOS for f in limpio["equipos"]):
                     raise ValueError
                 if accion == "finalizar":
-                    seriales = [f["serial"].casefold() for f in limpio["equipos"]]
-                    if (not all(limpio[k] for k in OBLIGATORIOS) or not seriales
-                            or len(set(seriales)) != len(seriales)
-                            or any(not all(f.values()) for f in limpio["equipos"])
+                    series = [[f[k].casefold() for f in limpio["equipos"] if f[k]]
+                              for k in ("serial", "serial_interno")]
+                    if (not all(limpio[k] for k in OBLIGATORIOS) or not limpio["equipos"]
+                            or any(len(set(s)) != len(s) for s in series)
+                            or any(not (f["referencia"] and f["ubicacion"] and (f["serial"] or f["descripcion"]))
+                                   for f in limpio["equipos"])
                             or not all(firma(datos.get(k)) for k in ("firma_entrega", "firma_recibe"))):
                         return HttpResponseBadRequest("Completa los datos, equipos y firmas. Verifica que los seriales no se repitan.")
                     for k in ("firma_entrega", "firma_recibe"):
@@ -197,10 +202,10 @@ def pdf(request, pk):
             [par(etiqueta), par(acta.datos.get(k))] for k, etiqueta in CAMPOS.items()
         ], [125, 315]),
         par("Equipos", "Heading2"),
-        tabla([[par(x) for x in ("Equipo", "Referencia", "Serial", "Ubicación")]] + [
-            [par(f[k]) for k in ("tipo", "referencia", "serial", "ubicacion")]
+        tabla([[par(x) for x in ("Equipo", "Referencia", "Serial del equipo", "Serial interno", "Ubicación", "Descripción")]] + [
+            [par(f.get(k)) for k in EQUIPO_CAMPOS]
             for f in acta.datos.get("equipos", [])
-        ], [110, 110, 110, 110]),
+        ], [70, 65, 75, 65, 75, 90]),
     ]
     for etiqueta, nombre, trazos in (
         ("Entrega", acta.datos.get("entrega"), acta.datos.get("firma_entrega")),
@@ -214,6 +219,7 @@ def pdf(request, pk):
                 dibujo.add(PolyLine([(x * 200, (1-y) * 62) for x, y in trazo]))
             contenido.append(dibujo)
             if etiqueta == "Legalización":
+                contenido.append(par(f"Cargo: {acta.legalizacion.get('cargo') or '—'} · Documento: {acta.legalizacion.get('documento') or '—'}"))
                 contenido.append(par(fecha(acta.legalizada)))
     archivo = BytesIO()
     SimpleDocTemplate(archivo, title="Acta de entrega de videovigilancia").build(contenido)
