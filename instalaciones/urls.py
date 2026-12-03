@@ -12,6 +12,7 @@ urlpatterns = [
     path('operacion/actas/video/nueva/', actas.nueva, name='acta_video_nueva'),
     path('operacion/actas/video/<int:pk>/', actas.detalle, name='acta_video'),
     path('operacion/actas/video/<int:pk>/pdf/', actas.pdf, name='acta_video_pdf'),
+    path('operacion/actas/video/<int:pk>/eliminar/', actas.eliminar_borrador, name='acta_video_eliminar'),
     path('admin/', admin.site.urls),
     path('', views.home, name='home'),
     path('registro_inst/', views.registro_inst, name='registro_inst'),

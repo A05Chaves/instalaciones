@@ -44,10 +44,19 @@ class ActasTests(TestCase):
         acta.refresh_from_db()
         original = acta.datos
         self.assertEqual(acta.estado, "Pendiente de legalización")
+        eliminar = reverse("acta_video_eliminar", args=[acta.pk])
+        self.assertEqual(self.client.post(eliminar).status_code, 404)
+        borrador = ActaVideovigilancia.objects.create(instalacion=orden, autor=tecnico)
+        eliminar_borrador = reverse("acta_video_eliminar", args=[borrador.pk])
+        self.assertEqual(self.client.get(eliminar_borrador).status_code, 405)
         self.assertEqual(post("borrador", {}).status_code, 400)
         self.assertEqual(post("legalizar", {"firma": trazo}).status_code, 400)
         self.client.force_login(ajeno)
         self.assertEqual(self.client.get(pdf).status_code, 404)
+        self.assertEqual(self.client.post(eliminar_borrador).status_code, 404)
+        ajeno.groups.add(Group.objects.create(name="Administrador"))
+        self.assertEqual(self.client.post(eliminar_borrador).status_code, 302)
+        self.assertFalse(ActaVideovigilancia.objects.filter(pk=borrador.pk).exists())
         self.client.force_login(almacen)
         self.assertEqual(post("legalizar", {"firma": trazo}).status_code, 400)
         self.assertEqual(post("legalizar", {"firma": trazo, "nombre": "Almacén", "cargo": "Auxiliar",
@@ -57,7 +66,11 @@ class ActasTests(TestCase):
         self.assertEqual(acta.datos, original)
         self.assertEqual(post("legalizar", {"firma": trazo}).status_code, 400)
         respuesta = self.client.get(pdf)
-        texto = "\n".join(p.extract_text() for p in PdfReader(BytesIO(b"".join(respuesta.streaming_content))).pages)
+        paginas = PdfReader(BytesIO(b"".join(respuesta.streaming_content))).pages
+        texto = "\n".join(p.extract_text() for p in paginas)
+        self.assertTrue(any(p.images for p in paginas))
+        for etiqueta in ("Entrega", "Recepción", "Legalización"):
+            self.assertIn(etiqueta, texto)
         self.assertIn("SN1", texto)
         self.assertIn("INV1", texto)
         self.assertIn("30303", texto)

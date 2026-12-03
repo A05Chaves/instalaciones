@@ -52,7 +52,12 @@
     <tbody>{% for acta in pagina %}
       <tr><td>{{ acta.pk }}</td><td>{{ acta.datos.orden }}</td><td>{{ acta.datos.cliente }}</td>
       <td>{{ acta.estado }}</td><td>{{ acta.entregada|date:"d/m/Y H:i" }}</td>
-      <td><a href="{% url 'acta_video' acta.pk %}">Abrir</a> · <a href="{% url 'acta_video_pdf' acta.pk %}">Descargar PDF</a></td></tr>
+      <td><a href="{% url 'acta_video' acta.pk %}">Abrir</a> · <a href="{% url 'acta_video_pdf' acta.pk %}">Descargar PDF</a>
+      {% if acta.pk in eliminables %}
+      <form method="post" action="{% url 'acta_video_eliminar' acta.pk %}" class="d-inline" onsubmit="return confirm('¿Eliminar este borrador? Esta acción no se puede deshacer.')">
+        {% csrf_token %}<button class="btn btn-sm btn-outline-danger">Eliminar borrador</button>
+      </form>
+      {% endif %}</td></tr>
     {% empty %}<tr><td colspan="6">No hay actas para mostrar.</td></tr>{% endfor %}</tbody>
   </table></div>
   <div class="d-flex gap-3">

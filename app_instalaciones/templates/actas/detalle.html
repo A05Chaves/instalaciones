@@ -9,8 +9,10 @@
     <h1 class="h4 mb-0">Acta de entrega · Videovigilancia #{{ acta.pk }}</h1>
     <span>{{ acta.estado }}</span></div>
   </header>
-  <div class="d-flex gap-3 mb-3"><a href="{% url 'actas_entrega' %}">Volver al listado</a>
-  <a href="{% url 'acta_video_pdf' acta.pk %}">Descargar PDF</a></div>
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <a class="btn btn-outline-secondary" href="{% url 'actas_entrega' %}">Volver</a>
+    <a class="btn btn-outline-primary" href="{% url 'acta_video_pdf' acta.pk %}">Descargar PDF</a>
+  </div>
   {{ acta.datos|json_script:"acta-datos" }}
   {{ acta.legalizacion|json_script:"acta-legalizacion" }}
   {% if editar or legalizar %}
@@ -37,7 +39,12 @@
   <div class="row g-3" id="acta-campos">
     {% for k, etiqueta in campos %}
     <label class="col-sm-6">{{ etiqueta }}{% if k in obligatorios %} *{% endif %}
-      {% if k == 'pruebas' or k == 'pendientes' or k == 'materiales' %}
+      {% if k == 'coordenadas' %}
+      <input class="form-control" data-campo="{{ k }}" readonly>
+      <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="tomar-ubicacion">Tomar ubicación actual</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="quitar-ubicacion">Quitar ubicación</button>
+      <small class="d-block" id="estado-ubicacion" role="status"></small>
+      {% elif k == 'pruebas' or k == 'pendientes' or k == 'materiales' %}
       <textarea class="form-control" data-campo="{{ k }}" maxlength="2000"></textarea>
       {% else %}<input class="form-control" data-campo="{{ k }}" maxlength="160">{% endif %}
     </label>{% endfor %}

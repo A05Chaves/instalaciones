@@ -11,7 +11,7 @@ from django.db.models import Q
 from django.http import FileResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from app_instalaciones.models import ActaVideovigilancia, CuadroInsta
 
@@ -23,7 +23,7 @@ EQUIPOS = ("Cámara térmica", "Cámara domo", "Cámara bala", "Cámara PTZ",
            "Conversor de medios", "UPS", "Multitoma PDU", "Otro")
 CAMPOS = {
     "orden": "N.º de orden", "cliente": "Razón social", "direccion": "Dirección",
-    "pvg": "PVG", "punto": "Sede o punto", "entrega": "Quién entrega",
+    "pvg": "PVG", "punto": "Sede o punto", "coordenadas": "Coordenadas", "entrega": "Quién entrega",
     "cargo_entrega": "Cargo de quien entrega", "documento_entrega": "Documento de quien entrega",
     "recibe": "Quién recibe", "cargo_recibe": "Cargo de quien recibe",
     "documento_recibe": "Documento de quien recibe", "pruebas": "Pruebas realizadas",
@@ -48,11 +48,31 @@ def instalaciones(user):
     return CuadroInsta.objects.none()
 
 
+def instalaciones_para_acta_nueva(user):
+    return instalaciones(user).exclude(
+        Q(estado__iexact="LEGALIZADO") | Q(estado__iexact="ANULADO")
+    )
+
+
 def visibles(user):
     qs = ActaVideovigilancia.objects.all()
     if rol(user, LEGALIZA, "Auditor", "Visor"):
         return qs
-    return qs.filter(instalacion__in=instalaciones(user))
+    return qs.filter(instalacion__in=instalaciones(user)) | borradores_eliminables(user)
+
+
+def borradores_eliminables(user):
+    qs = ActaVideovigilancia.objects.filter(entregada__isnull=True, legalizada__isnull=True)
+    return qs if rol(user, "Administrador") else qs.filter(autor=user)
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def eliminar_borrador(request, pk):
+    acta = get_object_or_404(borradores_eliminables(request.user).select_for_update(), pk=pk)
+    acta.delete()
+    return redirect("actas_entrega")
 
 
 def firma(trazos):
@@ -71,7 +91,7 @@ def firma(trazos):
 
 @login_required
 def listado(request):
-    if not rol(request.user, CAPTURA, LEGALIZA, "Auditor", "Visor"):
+    if not rol(request.user, CAPTURA, LEGALIZA, "Auditor", "Visor", "Administrador"):
         raise PermissionDenied
     estado = request.GET.get("estado", "")
     qs = visibles(request.user)
@@ -83,8 +103,10 @@ def listado(request):
         qs = qs.filter(legalizada__isnull=False)
     return render(request, "actas/listado.html", {
         "pagina": Paginator(qs, 25).get_page(request.GET.get("pagina")),
-        "estado": estado, "instalaciones": instalaciones(request.user).order_by("-pk"),
+        "estado": estado,
+        "instalaciones": instalaciones_para_acta_nueva(request.user).order_by("-pk"),
         "captura": rol(request.user, CAPTURA),
+        "eliminables": set(borradores_eliminables(request.user).values_list("pk", flat=True)),
     })
 
 
@@ -95,7 +117,7 @@ def nueva(request):
         pk = int(request.POST.get("instalacion", ""))
     except ValueError:
         return HttpResponseBadRequest("Selecciona una instalación válida.")
-    instalacion = get_object_or_404(instalaciones(request.user), pk=pk)
+    instalacion = get_object_or_404(instalaciones_para_acta_nueva(request.user), pk=pk)
     acta, _ = ActaVideovigilancia.objects.get_or_create(
         instalacion=instalacion, autor=request.user, entregada=None,
         defaults={"datos": {

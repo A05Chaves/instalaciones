@@ -71,6 +71,39 @@
     document.querySelector('[data-firma="firma_recibe"]').textContent = 'Firma quien recibe';
   }
   campos.forEach(n => n.addEventListener('input', invalidar));
+  const coordenadas = document.querySelector('[data-campo="coordenadas"]');
+  const tomar = el('tomar-ubicacion'), quitar = el('quitar-ubicacion');
+  const estado = el('estado-ubicacion');
+  tomar.onclick = () => {
+    if (!window.isSecureContext || !navigator.geolocation) {
+      estado.textContent = 'La ubicación requiere una conexión HTTPS y un navegador compatible.';
+      return;
+    }
+    tomar.disabled = quitar.disabled = true;
+    estado.textContent = 'Buscando ubicación…';
+    const terminar = mensaje => {
+      tomar.disabled = quitar.disabled = false;
+      estado.textContent = mensaje;
+    };
+    navigator.geolocation.getCurrentPosition(({coords}) => {
+      const valor = coords.latitude.toFixed(6) + ', ' + coords.longitude.toFixed(6);
+      if (coordenadas.value !== valor) {
+        coordenadas.value = valor;
+        invalidar();
+      }
+      terminar('Ubicación tomada. Se guardará con el acta.');
+    }, error => terminar(error.code === 1
+      ? 'Permite el acceso a la ubicación para volver a intentarlo.'
+      : 'No se pudo obtener la ubicación. Puedes volver a intentarlo.'),
+    {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
+  };
+  quitar.onclick = () => {
+    if (coordenadas.value) {
+      coordenadas.value = '';
+      invalidar();
+      estado.textContent = 'Ubicación quitada.';
+    }
+  };
   async function escanear(input) {
     if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) {
       alert('El escaneo no está disponible en este navegador. Ingresa el serial manualmente.');
