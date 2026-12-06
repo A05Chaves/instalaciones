@@ -2573,6 +2573,7 @@ def dashboard_instalaciones(request):
         fecha_filtro("eficiencia_desde") or fecha_corte.replace(day=1),
         fecha_filtro("eficiencia_hasta") or fecha_corte,
     ))
+    from app_instalaciones.home_views.tendencia_instalaciones import resultado_eficiencia, serie_mensual
     corte_hora = timezone.now()
     resultados_eficiencia = {}
     filas_eficiencia = []
@@ -2587,31 +2588,17 @@ def dashboard_instalaciones(request):
             "pvg", "fecha", "fecha_inicio", "hora_inicio", "estado", "cliente", "ciudad"
         ):
             previo = timezone.localtime(ingreso).date() < eficiencia_desde
-            inicio_dt = timezone.make_aware(datetime.combine(inicio, hora or time(8))) if inicio else None
+            resultado, inicio_dt, etiqueta = resultado_eficiencia(
+                ingreso, inicio, hora, eficiencia_desde, corte_hora,
+            )
             iniciado_al_cierre = bool(inicio_dt and inicio_dt <= corte_hora and inicio <= eficiencia_hasta)
             if (estado or "").upper() == "ANULADO":
                 if previo:
                     continue
                 anulados_pasto.add(pvg)
                 etiqueta = "Anulado"
-            elif not inicio_dt or inicio_dt > corte_hora:
-                if previo:
-                    continue
-                resultado = 0
-                etiqueta = "Sin inicio registrado"
-            elif previo or inicio_dt - ingreso <= timedelta(hours=192):
-                resultado = 2
-                if previo:
-                    etiqueta = "Cumple (ingreso anterior al corte)"
-                elif inicio < eficiencia_desde:
-                    etiqueta = "Cumple (inicio anterior al corte)"
-                elif inicio_dt < ingreso:
-                    etiqueta = "Cumple (inicio anterior al ingreso)"
-                else:
-                    etiqueta = "Cumple ≤ 192 h"
-            else:
-                resultado = 1
-                etiqueta = "Fuera de meta (> 192 h)"
+            elif resultado is None:
+                continue
             if etiqueta != "Anulado":
                 resultados_eficiencia[pvg] = max(resultado, resultados_eficiencia.get(pvg, 0))
                 if not previo:
@@ -2845,6 +2832,8 @@ def dashboard_instalaciones(request):
         'escala_instalaciones': max(1, pvg_ingresados_rango, pvg_anulados_rango),
         'instalacion_desde': instalacion_desde,
         'instalacion_hasta': instalacion_hasta,
+        'tendencia_cumplimiento': serie_mensual(instalacion_hasta, corte_hora, ciudades_cumplimiento) if seccion == "instalaciones" else None,
+        'tendencia_eficiencia': serie_mensual(eficiencia_hasta, corte_hora, eficiencia=True) if seccion == "instalaciones" else None,
         'ciudades_cumplimiento': ciudades_cumplimiento,
         'opciones_ciudad_instalacion': ciudades_instalaciones,
         'pvg_ejecutados_rango': pvg_ejecutados_rango,

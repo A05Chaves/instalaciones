@@ -453,6 +453,7 @@ Dashboard Instalaciones
                 <div class="col-6 col-md"><small>Pendientes al cierre</small><div class="h4">{{ pendientes_ejecucion_rango }}</div></div>
                 <div class="col-6 col-md"><small>Cumplimiento (ejecutados mes/PVG ingresados)</small><div class="h4">{% if pvg_ingresados_rango %}{{ eficiencia_ejecucion_rango }}%{% else %}Sin datos{% endif %}</div></div>
             </div>
+            {% include "dashboard/_tendencia_instalaciones.html" with serie=tendencia_cumplimiento titulo="cumplimiento" only %}
         </div>
     </details>
     <details name="indicadores-instalaciones" class="card shadow-sm mb-3" {% if request.GET.panel == 'eficiencia' %}open{% endif %}>
@@ -496,6 +497,7 @@ Dashboard Instalaciones
                 {% endfor %}
                 <div class="col-6 col-md"><small>Eficiencia (Cumplen 8 días/PVG ingresados)</small><div class="h4">{% if total_eficiencia %}{{ porcentaje_eficiencia_pasto }}%{% else %}Sin datos{% endif %}</div></div>
             </div>
+            {% include "dashboard/_tendencia_instalaciones.html" with serie=tendencia_eficiencia titulo="eficiencia" only %}
         </div>
     </details>
 </section>
