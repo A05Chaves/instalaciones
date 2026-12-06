@@ -5,7 +5,7 @@ from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from app_instalaciones.models import AtencionZentry, DiaNoLaboralTecnico, NovedadZentry, Tecnico
 
@@ -75,3 +75,9 @@ class ZentryTests(TestCase):
         self.assertContains(mensual, "Tendencia mensual del equipo")
         self.assertContains(mensual, "Destacado: Técnico Zentry")
         self.assertAlmostEqual(mensual.context["puntos_tendencia"][0][1], mensual.context["promedio"])
+        descarga = self.client.get(url + "&tendencia=meses&exportar=1")
+        libro = load_workbook(BytesIO(b"".join(descarga.streaming_content)))
+        self.assertEqual(libro.sheetnames, ["Cumplimiento", "Tendencia", "Detalle diario"])
+        self.assertEqual(libro["Tendencia"]["A2"].value, "09/2026")
+        self.assertEqual(len(libro["Cumplimiento"]._charts), 1)
+        self.assertEqual(len(libro["Tendencia"]._charts), 1)

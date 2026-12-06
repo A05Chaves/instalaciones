@@ -1,11 +1,11 @@
 <figure class="border rounded p-3 mt-3 mb-0">
     <figcaption class="fw-semibold">Tendencia mensual de {{ titulo }}</figcaption>
-    <p class="small text-muted mb-2">Hasta 12 meses calendario, tomando como referencia el mes del fin del intervalo.</p>
+    <p class="small text-muted mb-2">{% if titulo == "cumplimiento" %}Meses con PVG registrados para las ciudades seleccionadas. Si no seleccionas ninguna, se incluyen todas.{% else %}Hasta 12 meses calendario, tomando como referencia el mes del fin del intervalo.{% endif %}</p>
     {% if serie.puntos %}
     <div class="overflow-auto">
-        <svg viewBox="0 0 960 180" style="width:100%;min-width:680px" role="img" aria-label="Tendencia mensual de {{ titulo }}">
-            <line x1="36" x2="940" y1="145" y2="145" stroke="currentColor" opacity=".35"/>
-            <line x1="36" x2="940" y1="33" y2="33" stroke="currentColor" opacity=".45" stroke-dasharray="5 4"/>
+        <svg viewBox="0 0 {{ serie.ancho|stringformat:'d' }} 180" style="width:100%;min-width:{% if serie.ancho > 960 %}{{ serie.ancho|stringformat:'d' }}{% else %}680{% endif %}px" role="img" aria-label="Tendencia mensual de {{ titulo }}">
+            <line x1="36" x2="{{ serie.fin_eje|stringformat:'d' }}" y1="145" y2="145" stroke="currentColor" opacity=".35"/>
+            <line x1="36" x2="{{ serie.fin_eje|stringformat:'d' }}" y1="33" y2="33" stroke="currentColor" opacity=".45" stroke-dasharray="5 4"/>
             <text x="0" y="33" fill="currentColor" font-size="11">100 %</text>
             <text x="9" y="145" fill="currentColor" font-size="11">0 %</text>
             <polyline points="{{ serie.linea }}" fill="none" stroke="var(--bs-primary)" stroke-width="3"/>

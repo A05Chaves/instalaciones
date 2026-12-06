@@ -28,7 +28,7 @@ from django.views.decorators.http import require_POST
 from django.views.decorators.cache import never_cache
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
-from openpyxl.chart.label import DataLabelList
+from app_instalaciones.utils.graficas_excel import etiquetas_valor
 from openpyxl.styles import Font, PatternFill
 
 
@@ -63,11 +63,16 @@ def exportar_cumplimiento_instalaciones(registros, resumen, desde, hasta, corte,
     grafica.type = "bar"
     grafica.title = "Resultado de la meta de 192 horas" if es_eficiencia else "PVG del intervalo"
     grafica.legend = None
-    grafica.y_axis.scaling.orientation = "maxMin"
+    grafica.x_axis.scaling.orientation = "maxMin"
+    grafica.y_axis.crosses = "max"
+    grafica.y_axis.scaling.min = 0
     ultima_fila_grafica = 7 if es_eficiencia else 4 + len(resumen)
     grafica.add_data(Reference(hoja, min_col=2, min_row=4, max_row=ultima_fila_grafica), titles_from_data=True)
     grafica.set_categories(Reference(hoja, min_col=1, min_row=5, max_row=ultima_fila_grafica))
-    grafica.dLbls = DataLabelList(showVal=True)
+    grafica.width = 27
+    grafica.height = 12
+    grafica.y_axis.scaling.max = max(1, *(cantidad for _, cantidad, _ in resumen)) * 1.18
+    grafica.dLbls = etiquetas_valor("0", "outEnd")
     hoja.add_chart(grafica, "D5")
 
     detalle = libro.create_sheet("Detalle")

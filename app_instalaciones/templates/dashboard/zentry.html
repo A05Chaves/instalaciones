@@ -111,6 +111,7 @@
     <input type="hidden" name="tendencia" value="{% if tendencia_mensual %}meses{% else %}dias{% endif %}">
     <label>Mes<input class="form-control" type="month" name="mes_zentry" value="{{ mes_zentry }}" required></label>
     <button class="btn btn-primary">Consultar</button>
+    <button class="btn btn-outline-success" name="exportar" value="1">Exportar a Excel</button>
   </form>
   <p class="mb-3"><strong>Horas hábiles del mes a auditar:</strong> {{ horas_base_mes }}
     {% if corte_zentry %}<span class="text-muted">· corte al {{ corte_zentry|date:"d/m/Y" }} · antes de novedades individuales</span>{% endif %}

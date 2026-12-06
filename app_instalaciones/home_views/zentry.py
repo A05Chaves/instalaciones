@@ -1,16 +1,22 @@
 import re
 import unicodedata
 from datetime import date, datetime, time, timedelta
+from io import BytesIO
 from zipfile import BadZipFile
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.http import FileResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_time
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.series import DataPoint
+from openpyxl.styles import Font, PatternFill
 from openpyxl.utils.exceptions import InvalidFileException
+from app_instalaciones.utils.graficas_excel import etiquetas_valor
 
 from app_instalaciones.models import (
     AtencionZentry, DiaNoLaboralTecnico, JornadaLaboralTecnico,
@@ -110,6 +116,100 @@ def duracion(segundos):
     horas, resto = divmod(int(segundos), 3600)
     minutos, segundos = divmod(resto, 60)
     return f"{horas}:{minutos:02}:{segundos:02}"
+
+
+def exportar_zentry(mes, dias, filas, barras, tendencia, mensual, horas_base):
+    libro = Workbook()
+    resumen = libro.active
+    resumen.title = "Cumplimiento"
+    resumen.append(["Cumplimiento de actividades por técnico", f"{mes:%Y-%m}"])
+    resumen.append(["Horas hábiles base", duracion(horas_base)])
+    resumen.append(["Técnico", "Cumplimiento"])
+    for nombre, porcentaje, _ in barras:
+        resumen.append([nombre, porcentaje / 100 if porcentaje is not None else None])
+        resumen.cell(resumen.max_row, 1).data_type = "s"
+        resumen.cell(resumen.max_row, 2).number_format = "0.00%"
+    if not barras:
+        resumen.append(["Sin datos"])
+    resumen.column_dimensions["A"].width = 48
+    resumen.column_dimensions["B"].width = 20
+    if barras:
+        grafica = BarChart()
+        grafica.type = "bar"
+        grafica.title = "Porcentaje de cumplimiento por técnico"
+        grafica.legend = None
+        grafica.y_axis.numFmt = "0%"
+        grafica.width = 30
+        grafica.height = max(12, len(barras) * 0.95)
+        grafica.x_axis.scaling.orientation = "maxMin"
+        grafica.y_axis.crosses = "max"
+        grafica.y_axis.scaling.min = 0
+        grafica.y_axis.scaling.max = max(1, max((p or 0) / 100 for _, p, _ in barras)) * 1.15
+        grafica.add_data(Reference(resumen, min_col=2, min_row=3, max_row=3+len(barras)), titles_from_data=True)
+        grafica.set_categories(Reference(resumen, min_col=1, min_row=4, max_row=3+len(barras)))
+        valores = [round(p, 2) for _, p, equipo in barras if p is not None and not equipo]
+        for indice, (_, porcentaje, equipo) in enumerate(barras):
+            color = "6C757D" if equipo else "0D6EFD"
+            if porcentaje is not None and valores and not equipo:
+                if round(porcentaje, 2) == max(valores):
+                    color = "198754"
+                elif round(porcentaje, 2) == min(valores):
+                    color = "FD7E14"
+            punto = DataPoint(idx=indice)
+            punto.graphicalProperties.solidFill = color
+            grafica.series[0].data_points.append(punto)
+        grafica.dLbls = etiquetas_valor("0.00%", "outEnd")
+        resumen.add_chart(grafica, "D3")
+
+    hoja = libro.create_sheet("Tendencia")
+    hoja.append(["Mes" if mensual else "Día", "Promedio del equipo", "Técnico destacado"])
+    for _, porcentaje, _, destacado, fecha in tendencia:
+        hoja.append([fecha, porcentaje / 100, destacado or None])
+        hoja.cell(hoja.max_row, 3).data_type = "s" if destacado else "n"
+        hoja.cell(hoja.max_row, 2).number_format = "0.00%"
+    for columna, ancho in zip("ABC", (18, 24, 44)):
+        hoja.column_dimensions[columna].width = ancho
+    if tendencia:
+        linea = LineChart()
+        linea.title = "Tendencia mensual del equipo" if mensual else "Tendencia diaria del equipo"
+        linea.legend = None
+        linea.y_axis.numFmt = "0%"
+        linea.width = max(24, len(tendencia) * 1.15)
+        linea.add_data(Reference(hoja, min_col=2, min_row=1, max_row=hoja.max_row), titles_from_data=True)
+        linea.set_categories(Reference(hoja, min_col=1, min_row=2, max_row=hoja.max_row))
+        linea.series[0].marker.symbol = "circle"
+        linea.dLbls = etiquetas_valor("0.00%", "t")
+        hoja.add_chart(linea, "E2")
+
+    detalle = libro.create_sheet("Detalle diario")
+    detalle.append(["Técnico", *dias, "Tiempo trabajado", "Horas hábiles", "Cumplimiento"])
+    for indice in range(2, len(dias)+2):
+        detalle.cell(1, indice).number_format = "dd/mm"
+    def valor_horas(texto):
+        h, m, s = map(int, texto.split(":"))
+        return (h * 3600 + m * 60 + s) / 86400
+    for tecnico, celdas, real, esperado, porcentaje in filas:
+        detalle.append([
+            tecnico.nombre, *(valor if excluido else valor_horas(valor) for valor, excluido, *_ in celdas),
+            valor_horas(real), valor_horas(esperado), porcentaje / 100 if porcentaje is not None else None,
+        ])
+        fila = detalle.max_row
+        detalle.cell(fila, 1).data_type = "s"
+        for celda in detalle[fila][1:-1]:
+            if isinstance(celda.value, (int, float)):
+                celda.number_format = "[h]:mm:ss"
+        detalle.cell(fila, len(dias)+4).number_format = "0.00%"
+    detalle.column_dimensions["A"].width = 32
+    detalle.freeze_panes = "B2"
+    for hoja_actual, fila in ((resumen, 3), (hoja, 1), (detalle, 1)):
+        for celda in hoja_actual[fila]:
+            celda.fill = PatternFill("solid", fgColor="253B53")
+            celda.font = Font(bold=True, color="FFFFFF")
+    archivo = BytesIO()
+    libro.save(archivo)
+    archivo.seek(0)
+    return FileResponse(archivo, as_attachment=True, filename=f"zentry-cumplimiento-{mes:%Y-%m}.xlsx",
+                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 def guardar_novedad(request, accion):
@@ -331,6 +431,8 @@ def tablero(request, puede_editar, puede_configurar):
             etiqueta = periodo.strftime("%m/%Y")
             tendencia.append((etiqueta, sum(porcentajes_mes) / len(porcentajes_mes),
                               74 + pos * 75, destacados, etiqueta))
+    if request.GET.get("exportar") == "1":
+        return exportar_zentry(mes, dias, filas, barras, tendencia, tendencia_mensual, horas_base)
     escala_tendencia = max([100, *(porcentaje for _, porcentaje, _, _, _ in tendencia)])
     puntos_tendencia = [
         (etiqueta, porcentaje, x, 150 - 120 * porcentaje / escala_tendencia, destacado, fecha)

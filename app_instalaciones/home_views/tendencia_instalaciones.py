@@ -1,3 +1,4 @@
+from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 
 from django.db.models import Q
@@ -33,29 +34,46 @@ def serie_mensual(hasta, ahora, ciudades=(), eficiencia=False):
         registros = registros.filter(ciudad__iexact="PASTO")
     elif ciudades:
         registros = registros.filter(ciudad__in=ciudades)
+    if not eficiencia:
+        meses = {}
+        for pvg, ingreso, inicio in registros.filter(fecha__date__lte=hoy).values_list(
+            "pvg", "fecha", "fecha_inicio"
+        ).iterator():
+            fecha_ingreso = timezone.localtime(ingreso).date()
+            mes = fecha_ingreso.replace(day=1)
+            cierre = min(mes.replace(day=monthrange(mes.year, mes.month)[1]), hoy)
+            ingresados, ejecutados = meses.setdefault(mes, (set(), set()))
+            ingresados.add(pvg)
+            if inicio and inicio <= cierre:
+                ejecutados.add(pvg)
+        return preparar_grafica([
+            (mes.strftime("%m/%Y"), 60 + pos * 76, round(len(ejecutados) / len(ingresados) * 100, 2))
+            for pos, (mes, (ingresados, ejecutados)) in enumerate(sorted(meses.items()))
+        ])
     valores = []
     for posicion, indice in enumerate(range(max(12, indice_final - 11), indice_final + 1)):
         anio, mes = divmod(indice, 12)
         desde = date(anio, mes + 1, 1)
         cierre = min((desde.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1), hoy)
-        cohorte = registros.filter(fecha__date__range=(desde, cierre))
-        if eficiencia:
-            cohorte = registros.filter(
-                Q(fecha__date__range=(desde, cierre))
-                | Q(fecha__date__lt=desde, fecha_inicio__range=(desde, cierre))
-            )
-            resultados = {}
-            for pvg, ingreso, inicio, hora in cohorte.values_list("pvg", "fecha", "fecha_inicio", "hora_inicio"):
-                resultado, _, _ = resultado_eficiencia(ingreso, inicio, hora, desde, ahora)
-                if resultado is not None:
-                    resultados[pvg] = max(resultado, resultados.get(pvg, 0))
-            total = len(resultados)
-            cumplen = sum(v == 2 for v in resultados.values())
-        else:
-            total = cohorte.values("pvg").distinct().count()
-            cumplen = cohorte.filter(fecha_inicio__lte=cierre).values("pvg").distinct().count()
+        cohorte = registros.filter(
+            Q(fecha__date__range=(desde, cierre))
+            | Q(fecha__date__lt=desde, fecha_inicio__range=(desde, cierre))
+        )
+        resultados = {}
+        for pvg, ingreso, inicio, hora in cohorte.values_list("pvg", "fecha", "fecha_inicio", "hora_inicio"):
+            resultado, _, _ = resultado_eficiencia(ingreso, inicio, hora, desde, ahora)
+            if resultado is not None:
+                resultados[pvg] = max(resultado, resultados.get(pvg, 0))
+        total = len(resultados)
+        cumplen = sum(v == 2 for v in resultados.values())
         if total:
             valores.append((desde.strftime("%m/%Y"), 60 + posicion * 76, round(cumplen / total * 100, 2)))
+    return preparar_grafica(valores)
+
+
+def preparar_grafica(valores):
+    ancho = max(960, max((x for _, x, _ in valores), default=0) + 50)
     puntos = [(etiqueta, x, f"{145 - porcentaje * 1.12:.2f}", porcentaje)
               for etiqueta, x, porcentaje in valores]
-    return {"puntos": puntos, "linea": " ".join(f"{x},{y}" for _, x, y, _ in puntos)}
+    return {"puntos": puntos, "linea": " ".join(f"{x},{y}" for _, x, y, _ in puntos),
+            "ancho": ancho, "fin_eje": ancho - 20}
