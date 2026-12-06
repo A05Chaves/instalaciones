@@ -14,3 +14,4 @@ from .smartcheck import (
 )
 from .auditoria import RegistroAuditoria
 from .actas import ActaVideovigilancia
+from .zentry import AtencionZentry, NovedadZentry, TiempoManualZentry

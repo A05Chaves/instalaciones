@@ -1,0 +1,15 @@
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end my-2">
+      {% csrf_token %}<input type="hidden" name="accion" value="novedad">
+      <label>Técnico<select name="tecnico" class="form-select" required><option value="">Seleccionar</option>{% for t in tecnicos %}<option value="{{ t.pk }}">{{ t.nombre }}</option>{% endfor %}</select></label>
+      <label>Motivo<select name="motivo" class="form-select">{% for valor, texto in motivos %}<option value="{{ valor }}">{{ texto }}</option>{% endfor %}</select></label>
+      <label>Desde<input class="form-control" type="date" name="desde" required></label>
+      <label>Hasta<input class="form-control" type="date" name="hasta" required></label>
+      <button class="btn btn-primary">Guardar novedad</button>
+    </form>
+    {% for n in novedades %}
+    <form method="post" class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      {% csrf_token %}<input type="hidden" name="accion" value="eliminar_novedad"><input type="hidden" name="novedad_id" value="{{ n.pk }}">
+      <span>{{ n.tecnico }} · {{ n.get_motivo_display }} · {{ n.desde|date:"d/m/Y" }}–{{ n.hasta|date:"d/m/Y" }}</span>
+      <button class="btn btn-sm btn-outline-danger">Quitar</button>
+    </form>
+    {% endfor %}

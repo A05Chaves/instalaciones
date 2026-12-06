@@ -16,6 +16,8 @@ def _restriccion_check_compatible(*, condicion, nombre):
 class Tecnico(models.Model):
     # ← bien: no se permite null
     nombre = models.CharField(max_length=100, unique=True)
+    nombre_zentry_v1 = models.CharField(max_length=150, blank=True, default="")
+    nombre_zentry_v2 = models.CharField(max_length=150, blank=True, default="")
     usuario = models.OneToOneField(
         User,
         on_delete=models.SET_NULL,

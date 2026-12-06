@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block titulo %}Mantenimientos ZENTRY{% endblock %}
+{% block content %}
+<a class="btn btn-outline-secondary mb-3" href="{% url 'dashboard_instalaciones' %}?seccion=mantenimientos">Volver a Mantenimientos</a>
+<h1 class="h3">Mantenimientos ZENTRY</h1>
+<div class="card shadow-sm my-3"><div class="card-body">
+  <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
+    <h2 class="h4 mb-0">Cumplimiento de actividades por técnico</h2>
+    {% if puede_configurar %}
+    <a class="btn btn-sm btn-outline-primary text-center ms-auto px-2 py-1" href="{% url 'configuracion_horarios_tecnicos' %}?desde_zentry={{ mes_zentry|urlencode }}">
+      <i class="fas fa-cog d-block mb-1" aria-hidden="true"></i>
+      <span>Configurar horarios y festivos</span>
+    </a>
+    {% endif %}
+  </div>
+  {% for message in messages %}
+  <div class="alert {% if message.level_tag == 'error' %}alert-danger{% elif message.level_tag == 'warning' %}alert-warning{% else %}alert-success{% endif %}" role="status">{{ message }}</div>
+  {% endfor %}
+  <p>Horas efectivas de atención divididas entre las horas hábiles del técnico. El resultado del equipo es el promedio de los porcentajes individuales.</p>
+  <figure class="border rounded p-3 mb-3">
+    <figcaption class="fw-semibold">Tendencia {% if tendencia_mensual %}mensual{% else %}diaria{% endif %} del equipo</figcaption>
+    <form method="get" class="d-flex align-items-end gap-2 my-2">
+      <input type="hidden" name="seccion" value="mantenimientos"><input type="hidden" name="fuente" value="zentry">
+      <input type="hidden" name="mes_zentry" value="{{ mes_zentry }}">
+      <label class="small">Mostrar
+        <select name="tendencia" class="form-select form-select-sm">
+          <option value="dias" {% if not tendencia_mensual %}selected{% endif %}>Por días</option>
+          <option value="meses" {% if tendencia_mensual %}selected{% endif %}>Por meses</option>
+        </select>
+      </label>
+      <button class="btn btn-sm btn-outline-primary">Aplicar</button>
+    </form>
+    <p class="small text-muted mb-2">{% if tendencia_mensual %}Hasta 12 meses hasta el mes seleccionado. Cada punto muestra el promedio del equipo y el técnico destacado.{% else %}Cada punto muestra el promedio de cumplimiento de los técnicos con jornada hábil ese día.{% endif %}</p>
+    {% if puntos_tendencia %}
+    <div class="overflow-auto">
+      <svg viewBox="0 0 970 180" style="width:100%;min-width:680px" role="img" aria-label="Tendencia del porcentaje de cumplimiento del equipo">
+        <line x1="40" x2="950" y1="150" y2="150" stroke="currentColor" opacity=".35"/>
+        <line x1="40" x2="950" y1="{{ y_meta_tendencia }}" y2="{{ y_meta_tendencia }}" stroke="currentColor" opacity=".55" stroke-dasharray="5 4"/>
+        <text x="2" y="{{ y_meta_tendencia }}" fill="currentColor" font-size="12">100 %</text>
+        <text x="12" y="150" fill="currentColor" font-size="12">0 %</text>
+        <polyline points="{{ linea_tendencia }}" fill="none" stroke="var(--bs-primary)" stroke-width="3"/>
+        {% for etiqueta, porcentaje, x, y, destacado, fecha in puntos_tendencia %}
+          <g>
+            <title>{{ fecha }}: {{ porcentaje|floatformat:2 }} %{% if destacado %} · Destacado: {{ destacado }}{% endif %}</title>
+            <circle cx="{{ x|stringformat:'d' }}" cy="{{ y }}" r="5" fill="var(--bs-primary)"/>
+            {% if destacado %}
+            <text x="{{ x|stringformat:'d' }}" y="{{ y }}" dy="-10" text-anchor="middle" fill="currentColor" font-size="9">{{ destacado|truncatechars:15 }}</text>
+            {% endif %}
+            {% if tendencia_mensual %}
+            <text x="{{ x|stringformat:'d' }}" y="{{ y }}" dy="-21" text-anchor="middle" fill="currentColor" font-size="11" font-weight="bold">{{ porcentaje|floatformat:2 }} %</text>
+            {% endif %}
+            <text x="{{ x|stringformat:'d' }}" y="171" text-anchor="middle" fill="currentColor" font-size="12">{{ etiqueta }}</text>
+          </g>
+        {% endfor %}
+      </svg>
+    </div>
+    {% else %}<p class="small mb-0">Sin datos de cumplimiento para el mes seleccionado.</p>{% endif %}
+  </figure>
+  <div class="border rounded p-3 mb-3">
+    <div class="fw-semibold">Promedio del equipo · {{ mes_zentry }}</div>
+    <div class="h3 mb-0">{% if promedio is not None %}{{ promedio|floatformat:2 }} %{% else %}Sin datos{% endif %}</div>
+  </div>
+  {% if barras_cumplimiento %}
+  <figure class="border rounded p-3 mb-3">
+    <figcaption class="fw-semibold mb-2">Porcentaje de cumplimiento por técnico</figcaption>
+    {% if mejores_tecnicos %}
+    <p class="small mb-2"><strong>Mejor resultado:</strong> {{ mejores_tecnicos|join:", " }} · <strong>{{ mejor_porcentaje|floatformat:2 }} %</strong></p>
+    {% endif %}
+    <div class="overflow-auto">
+      <div class="d-flex gap-3" style="min-width:max-content;">
+        {% for nombre, porcentaje, es_promedio in barras_cumplimiento %}
+        <div class="text-center" style="width:7rem;">
+          <div class="d-flex flex-column justify-content-end align-items-center border-bottom" style="height: 12rem;">
+            <span class="small fw-semibold mb-1">{% if porcentaje is not None %}{{ porcentaje|floatformat:2 }} %{% else %}No aplica{% endif %}</span>
+            {% if porcentaje is not None %}
+            <div class="{% if es_promedio %}bg-secondary{% elif nombre in mejores_tecnicos %}bg-success{% elif nombre not in tecnicos_menor_resultado %}bg-primary{% endif %} rounded-top" style="width:55%;height:{% widthratio porcentaje escala_cumplimiento 150 %}px;{% if not es_promedio and nombre in tecnicos_menor_resultado %}background-color:#fd7e14;{% endif %}" aria-hidden="true"></div>
+            {% endif %}
+          </div>
+          <div class="small mt-2 text-wrap {% if es_promedio %}fw-bold{% endif %}">{{ nombre }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <ul class="list-unstyled d-flex flex-wrap gap-3 small mt-3 mb-0" aria-label="Leyenda de colores">
+      <li><span class="badge bg-success me-1" aria-hidden="true">&nbsp;</span>Mejor cumplimiento</li>
+      <li><span class="badge me-1" style="background-color:#fd7e14" aria-hidden="true">&nbsp;</span>Menor cumplimiento</li>
+      <li><span class="badge bg-primary me-1" aria-hidden="true">&nbsp;</span>Otros técnicos</li>
+      <li><span class="badge bg-secondary me-1" aria-hidden="true">&nbsp;</span>Promedio del equipo</li>
+    </ul>
+  </figure>
+  {% endif %}
+  {% if puede_editar %}
+  <details class="border rounded p-2 mb-3">
+  <summary class="fw-semibold">Importar atenciones desde Excel</summary>
+  <div class="row g-3 mt-1">
+    <div class="col-md-6"><form method="post" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+      {% csrf_token %}<input type="hidden" name="accion" value="v1">
+      <input type="file" name="archivo" class="form-control w-auto" accept=".xlsx" aria-label="Excel V1" required>
+      <button class="btn btn-outline-success">Importar Excel V1</button>
+    </form></div>
+    <div class="col-md-6"><form method="post" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+      {% csrf_token %}<input type="hidden" name="accion" value="v2">
+      <input type="file" name="archivo" class="form-control w-auto" accept=".xlsx" aria-label="Excel V2" required>
+      <button class="btn btn-outline-success">Importar Excel V2</button>
+    </form></div>
+  </div>
+  </details>
+  {% endif %}
+  <form method="get" class="d-flex gap-2 align-items-end mb-3">
+    <input type="hidden" name="seccion" value="mantenimientos"><input type="hidden" name="fuente" value="zentry">
+    <input type="hidden" name="tendencia" value="{% if tendencia_mensual %}meses{% else %}dias{% endif %}">
+    <label>Mes<input class="form-control" type="month" name="mes_zentry" value="{{ mes_zentry }}" required></label>
+    <button class="btn btn-primary">Consultar</button>
+  </form>
+  <p class="mb-3"><strong>Horas hábiles del mes a auditar:</strong> {{ horas_base_mes }}
+    {% if corte_zentry %}<span class="text-muted">· corte al {{ corte_zentry|date:"d/m/Y" }} · antes de novedades individuales</span>{% endif %}
+  </p>
+  {% if puede_editar %}
+  <details class="mb-3">
+    <summary class="fw-semibold">Registrar tiempo manual para un técnico que aún no aparece</summary>
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end mt-2">
+      {% csrf_token %}<input type="hidden" name="accion" value="tiempo_manual">
+      <label>Técnico<select name="tecnico" class="form-select" required><option value="">Seleccionar</option>{% for t in tecnicos_habilitados %}<option value="{{ t.pk }}">{{ t.nombre }}</option>{% endfor %}</select></label>
+      <label>Fecha<input type="date" name="fecha" class="form-control" required></label>
+      <label>Duración manual<input name="tiempo" class="form-control" placeholder="1:30" maxlength="8" required></label>
+      <label>Nota<input name="nota" class="form-control" maxlength="1000" required></label>
+      <button class="btn btn-primary">Guardar tiempo y nota</button>
+    </form>
+  </details>
+  {% endif %}
+  <div class="table-responsive">
+    <table class="table table-sm table-bordered align-middle text-nowrap">
+      <thead><tr><th scope="col" class="position-sticky start-0">Técnico</th>
+        {% for dia in dias %}<th scope="col" title="{{ dia|date:'d/m/Y' }}">{{ dia.day }}</th>{% endfor %}
+        <th scope="col">Tiempo trabajado</th><th scope="col">Horas hábiles</th><th scope="col">% de cumplimiento</th>
+      </tr></thead>
+      <tbody>{% for tecnico,celdas,real,esperado,porcentaje in filas %}
+        <tr><th scope="row" class="position-sticky start-0">{{ tecnico }}</th>
+          {% for valor,excluido,dia,manual,importado,tiempo_manual,alerta in celdas %}
+          <td{% if excluido %} class="table-secondary"{% elif alerta %} class="table-danger" title="{{ alerta }}"{% endif %}>
+            {% if alerta %}<span class="visually-hidden">{{ alerta }} </span>{% endif %}
+            {% if not excluido and puede_editar or manual %}
+            <details>
+              <summary>{{ valor }}{% if manual %} <span class="badge text-bg-info">Manual</span>{% endif %}</summary>
+              {% if alerta %}<div class="small text-wrap" style="max-width: 18rem;">{{ alerta }}</div>{% endif %}
+              <div class="small mt-2">Importado: {{ importado }}</div>
+              {% if manual %}
+              <div class="small text-wrap" style="max-width: 18rem;">Manual: {{ tiempo_manual }} · {{ manual.nota }}</div>
+              <small>{{ manual.actualizado_por|default:"—" }} · {{ manual.actualizado|date:"d/m/Y H:i" }}</small>
+              {% endif %}
+              {% if puede_editar %}
+              <form method="post" class="mt-2" style="min-width: 13rem;">
+                {% csrf_token %}
+                <input type="hidden" name="accion" value="tiempo_manual">
+                <input type="hidden" name="tecnico" value="{{ tecnico.pk }}">
+                <input type="hidden" name="fecha" value="{{ dia|date:'Y-m-d' }}">
+                <label class="d-block">Duración manual <input class="form-control form-control-sm" name="tiempo" value="{{ tiempo_manual }}" placeholder="1:30" maxlength="8" required></label>
+                <label class="d-block mt-1">Nota <textarea class="form-control form-control-sm" name="nota" maxlength="1000" rows="2" required>{{ manual.nota|default:'' }}</textarea></label>
+                <button class="btn btn-primary btn-sm mt-2">Guardar</button>
+              </form>
+              {% endif %}
+            </details>
+            {% else %}{{ valor }}{% endif %}
+          </td>
+          {% endfor %}
+          <td>{{ real }}</td><td>{{ esperado }}</td><td>{% if porcentaje is not None %}{{ porcentaje|floatformat:2 }} %{% else %}No aplica{% endif %}</td>
+        </tr>
+      {% empty %}<tr><td colspan="{{ dias|length|add:4 }}">No hay atenciones importadas para este mes.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <p class="small text-muted">En rojo: días que exceden el horario programado por más de una hora o superan las 12 horas trabajadas.</p>
+</div></div>
+{% endblock %}

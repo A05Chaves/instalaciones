@@ -1,0 +1,77 @@
+from datetime import date
+from io import BytesIO
+
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+from openpyxl import Workbook
+
+from app_instalaciones.models import AtencionZentry, DiaNoLaboralTecnico, NovedadZentry, Tecnico
+
+
+class ZentryTests(TestCase):
+    def test_importa_dos_formatos_y_excluye_dias(self):
+        self.client.force_login(User.objects.create_superuser("zentry"))
+        tecnico = Tecnico.objects.create(nombre="Técnico Zentry")
+        config = reverse("configuracion_horarios_tecnicos")
+        self.assertEqual(self.client.post(config, {
+            "accion": "guardar_equivalencias_zentry",
+            f"nombre_zentry_v1_{tecnico.pk}": "Operador Excel",
+            f"nombre_zentry_v2_{tecnico.pk}": "Zentry, Técnico",
+        }).status_code, 302)
+        url = reverse("dashboard_instalaciones") + "?seccion=mantenimientos&fuente=zentry&mes_zentry=2026-09"
+
+        def importar(version, encabezados, filas):
+            libro = Workbook()
+            libro.active.append(encabezados)
+            for fila in filas:
+                libro.active.append(fila)
+            stream = BytesIO()
+            libro.save(stream)
+            return self.client.post(url, {
+                "accion": version, "archivo": SimpleUploadedFile(f"{version}.xlsx", stream.getvalue()),
+            })
+
+        self.assertEqual(importar("v1", ["COD", "FECHA", "TECNICO", "INICIO", "FIN"], [
+            ["A1", "2026-09-01", "Operador Excel", "08:00:00", "10:00:00"],
+            ["A2", "2026-09-06", "Tecnico Zentry", "08:00:00", "10:00:00"],
+        ]).status_code, 302)
+        self.assertEqual(importar("v2", ["ID", "TECNICO", "Fecha inicial", "Fecha final"], [
+            ["B1", "Zentry, Tecnico", "2 de sep de 2026, 08:00 a. m.", "2 de sep de 2026, 09:00 a. m."],
+            ["B2", "Técnico Zentry", "3 de sep de 2026, 08:00 a. m.", "3 de sep de 2026, 09:00 a. m."],
+        ]).status_code, 302)
+        self.assertEqual(AtencionZentry.objects.count(), 4)
+        DiaNoLaboralTecnico.objects.create(fecha=date(2026, 9, 2), nombre="Festivo de prueba")
+        self.assertEqual(self.client.post(config, {
+            "accion": "novedad", "tecnico": tecnico.pk, "motivo": "PERMISO",
+            "desde": "2026-09-03", "hasta": "2026-09-03",
+        }).status_code, 302)
+        self.assertTrue(NovedadZentry.objects.filter(tecnico=tecnico, motivo="PERMISO").exists())
+        respuesta = self.client.get(url)
+        self.assertContains(respuesta, "Cumplimiento de actividades por técnico")
+        _, celdas, real, esperado, porcentaje = respuesta.context["filas"][0]
+        self.assertEqual([c[:2] for c in celdas[:3]], [("2:00:00", False), ("Festivo", True), ("Permiso", True)])
+        self.assertEqual(real, "2:00:00")
+        self.assertEqual(esperado, "168:00:00")
+        self.assertGreater(porcentaje, 0)
+        manual = {"accion": "tiempo_manual", "tecnico": tecnico.pk,
+                  "fecha": "2026-09-01", "tiempo": "1:30", "nota": "Orden física"}
+        self.assertEqual(self.client.post(url, manual).status_code, 302)
+        respuesta = self.client.get(url)
+        self.assertContains(respuesta, "Orden física")
+        self.assertEqual(respuesta.context["filas"][0][2], "3:30:00")
+        self.client.post(url, dict(manual, fecha="2026-09-03"))
+        self.assertEqual(self.client.get(url).context["filas"][0][2], "3:30:00")
+        self.assertEqual(importar("v1", ["COD", "FECHA", "TECNICO", "INICIO", "FIN"], [
+            ["A1", "2026-09-01", "Operador Excel", "08:00:00", "20:00:00"],
+        ]).status_code, 302)
+        self.assertEqual(AtencionZentry.objects.count(), 4)
+        respuesta = self.client.get(url)
+        self.assertContains(respuesta, "1 actualizadas")
+        self.assertContains(respuesta, "Supera el máximo de 12 horas")
+        self.assertEqual(respuesta.context["filas"][0][2], "13:30:00")
+        mensual = self.client.get(url + "&tendencia=meses")
+        self.assertContains(mensual, "Tendencia mensual del equipo")
+        self.assertContains(mensual, "Destacado: Técnico Zentry")
+        self.assertAlmostEqual(mensual.context["puntos_tendencia"][0][1], mensual.context["promedio"])

@@ -591,11 +591,11 @@ def indicadores_atencion_mantenimientos(fecha_desde=None, fecha_hasta=None, ciud
 
 
 HORARIOS_TECNICOS_PREDETERMINADOS = {
-    ("BASE", 0): (time(7, 15), time(12), time(14, 15), time(18)),
-    ("BASE", 1): (time(7, 15), time(12), time(14, 15), time(18)),
-    ("BASE", 2): (time(7, 15), time(12), time(14, 15), time(18)),
-    ("BASE", 3): (time(7, 15), time(12), time(14, 15), time(18)),
-    ("BASE", 4): (time(8), time(12), None, None),
+    ("BASE", 0): (time(8, 15), time(12), time(14, 15), time(18)),
+    ("BASE", 1): (time(8, 15), time(12), time(14, 15), time(18)),
+    ("BASE", 2): (time(8, 15), time(12), time(14, 15), time(18)),
+    ("BASE", 3): (time(8, 15), time(12), time(14, 15), time(18)),
+    ("BASE", 4): (time(8), time(12), time(14), time(18)),
     ("BASE", 5): (time(9), time(13), None, None),
     ("DISPONIBLE", 5): (time(14, 30), time(18, 30), None, None),
 }
@@ -2413,10 +2413,10 @@ def service_worker_tecnico(request):
 @login_required(login_url='login')
 @user_passes_test(puede_ver_dashboard)
 def dashboard_instalaciones(request):
-    seccion = (request.GET.get("seccion") or "resumen").strip().lower()
-    secciones_validas = {"resumen", "instalaciones", "mantenimientos", "almacen", "facturacion"}
+    seccion = (request.GET.get("seccion") or "instalaciones").strip().lower()
+    secciones_validas = {"instalaciones", "mantenimientos", "almacen", "facturacion"}
     if seccion not in secciones_validas:
-        seccion = "resumen"
+        seccion = "instalaciones"
     if pertenece_grupo(request.user, "Facturacion") and not (
         request.user.is_superuser
         or pertenece_grupo(request.user, "Administrador")
@@ -2424,6 +2424,14 @@ def dashboard_instalaciones(request):
     ):
         if seccion not in {"almacen", "facturacion"}:
             seccion = "almacen"
+    if seccion == "mantenimientos" and request.GET.get("fuente") == "zentry":
+        from django.core.exceptions import PermissionDenied
+        from app_instalaciones.home_views.zentry import tablero
+        gestionar = puede_gestionar_mantenimientos(request.user)
+        if not (gestionar or es_auditor(request.user)):
+            raise PermissionDenied
+        asegurar_horarios_tecnicos()
+        return tablero(request, gestionar, puede_configurar_horarios(request.user))
     mes = request.GET.get('mes')
     ciudades_seleccionadas = request.GET.getlist('ciudad')
     fecha_corte = timezone.localdate()
@@ -3077,9 +3085,25 @@ def configuracion_usuarios(request):
 @login_required(login_url='login')
 @user_passes_test(puede_configurar_horarios, login_url='home')
 def configuracion_horarios_tecnicos(request):
+    from app_instalaciones.models import NovedadZentry
+    from app_instalaciones.home_views.zentry import guardar_novedad
+    mes_origen = request.GET.get("desde_zentry", "")
+    try:
+        mes_origen = datetime.strptime(mes_origen, "%Y-%m").strftime("%Y-%m")
+    except ValueError:
+        mes_origen = ""
+    ruta_configuracion = reverse("configuracion_horarios_tecnicos")
+    origen = f"desde_zentry={mes_origen}" if mes_origen else ""
+    def volver_configuracion(panel=""):
+        params = "&".join(filter(None, (origen, f"panel={panel}" if panel else "")))
+        return redirect(ruta_configuracion + ("?" + params if params else ""))
+
     asegurar_horarios_tecnicos()
     if request.method == "POST":
         accion = request.POST.get("accion")
+        if accion in {"novedad", "eliminar_novedad"}:
+            guardar_novedad(request, accion)
+            return volver_configuracion("novedades")
         if accion == "guardar_horarios":
             for jornada in JornadaLaboralTecnico.objects.all():
                 prefijo = f"{jornada.tipo}_{jornada.dia_semana}"
@@ -3090,6 +3114,35 @@ def configuracion_horarios_tecnicos(request):
                 jornada.activo = request.POST.get(f"{prefijo}_activo") == "1"
                 jornada.save()
             messages.success(request, "Horarios técnicos actualizados.")
+        elif accion == "guardar_equivalencias_zentry":
+            from django.db import transaction
+            from app_instalaciones.home_views.zentry import normalizar
+            campos_alias = ("nombre_zentry_v1", "nombre_zentry_v2")
+            with transaction.atomic():
+                tecnicos = list(Tecnico.objects.select_for_update().order_by("pk"))
+                nombres = {}
+                for tecnico in tecnicos:
+                    nombres.setdefault(normalizar(tecnico.nombre), set()).add(tecnico.pk)
+                errores = []
+                for campo in campos_alias:
+                    vistos = {}
+                    for tecnico in tecnicos:
+                        valor = request.POST.get(f"{campo}_{tecnico.pk}", getattr(tecnico, campo)).strip()
+                        clave = normalizar(valor)
+                        if len(valor) > 150:
+                            errores.append(f"El nombre de {tecnico.nombre} excede 150 caracteres.")
+                        elif clave and (clave in vistos or nombres.get(clave, set()) - {tecnico.pk}):
+                            errores.append(f"La equivalencia «{valor}» de {campo[-2:].upper()} coincide con otro técnico.")
+                        if clave:
+                            vistos[clave] = tecnico.pk
+                        setattr(tecnico, campo, valor)
+                if errores:
+                    for error in errores:
+                        messages.error(request, error)
+                else:
+                    Tecnico.objects.bulk_update(tecnicos, campos_alias)
+                    messages.success(request, "Equivalencias de técnicos ZENTRY guardadas.")
+            return volver_configuracion("equivalencias")
         elif accion == "agregar_festivo":
             fecha = parse_date(request.POST.get("fecha") or "")
             nombre = (request.POST.get("nombre") or "DÍA NO LABORAL").strip().upper()
@@ -3129,7 +3182,7 @@ def configuracion_horarios_tecnicos(request):
                     tecnico.incluir_indicadores = habilitado
                     tecnico.save(update_fields=["incluir_indicadores"])
             messages.success(request, "Técnicos de los indicadores actualizados.")
-        return redirect("configuracion_horarios_tecnicos")
+        return volver_configuracion()
 
     return render(request, "configuracion_horarios_tecnicos.html", {
         "jornadas_base": JornadaLaboralTecnico.objects.filter(tipo="BASE"),
@@ -3138,6 +3191,9 @@ def configuracion_horarios_tecnicos(request):
         "rotaciones": RotacionTecnicoDisponible.objects.select_related("tecnico")[:24],
         "tecnicos": Tecnico.objects.all().order_by("nombre"),
         "fecha_actual": timezone.localdate().isoformat(),
+        "novedades": NovedadZentry.objects.select_related("tecnico"),
+        "motivos": NovedadZentry.MOTIVOS,
+        "mes_origen_zentry": mes_origen,
     })
 
 
