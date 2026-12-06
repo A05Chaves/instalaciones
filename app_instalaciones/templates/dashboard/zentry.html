@@ -97,11 +97,13 @@
       {% csrf_token %}<input type="hidden" name="accion" value="v1">
       <input type="file" name="archivo" class="form-control w-auto" accept=".xlsx" aria-label="Excel V1" required>
       <button class="btn btn-outline-success">Importar Excel V1</button>
+      <button type="reset" class="btn btn-outline-danger" aria-label="Cancelar selección de Excel V1">Cancelar</button>
     </form></div>
     <div class="col-md-6"><form method="post" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
       {% csrf_token %}<input type="hidden" name="accion" value="v2">
       <input type="file" name="archivo" class="form-control w-auto" accept=".xlsx" aria-label="Excel V2" required>
       <button class="btn btn-outline-success">Importar Excel V2</button>
+      <button type="reset" class="btn btn-outline-danger" aria-label="Cancelar selección de Excel V2">Cancelar</button>
     </form></div>
   </div>
   </details>
