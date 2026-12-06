@@ -27,6 +27,85 @@ from django.utils.dateparse import parse_date, parse_datetime, parse_time
 from django.views.decorators.http import require_POST
 from django.views.decorators.cache import never_cache
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
+from openpyxl.chart.label import DataLabelList
+from openpyxl.styles import Font, PatternFill
+
+
+def exportar_cumplimiento_instalaciones(registros, resumen, desde, hasta, corte, ciudades, porcentaje,
+                                        *, detalle_eficiencia=None):
+    es_eficiencia = detalle_eficiencia is not None
+    nombre = "Eficiencia" if es_eficiencia else "Cumplimiento"
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = nombre
+    hoja.append([f"{nombre} de instalaciones"])
+    hoja.append(["Desde", desde, "Hasta", hasta])
+    hoja.append(["Ciudades", ", ".join(ciudades) or "Todas"])
+    hoja["B3"].data_type = "s"
+    hoja.append(["Indicador", "Cantidad"])
+    for etiqueta, cantidad, _ in resumen:
+        hoja.append([etiqueta, cantidad])
+    hoja.append([nombre, porcentaje / 100 if porcentaje is not None else "Sin datos"])
+    hoja.cell(hoja.max_row, 2).number_format = "0.00%"
+    hoja.column_dimensions["A"].width = 34
+    hoja.column_dimensions["B"].width = 18
+    hoja.column_dimensions["D"].width = 18
+    for celda in ("B2", "D2"):
+        hoja[celda].number_format = "dd/mm/yyyy"
+    hoja["A1"].font = Font(bold=True, size=14)
+
+    grafica = BarChart()
+    grafica.type = "bar"
+    grafica.title = "Resultado de la meta de 192 horas" if es_eficiencia else "PVG del intervalo"
+    grafica.legend = None
+    grafica.y_axis.scaling.orientation = "maxMin"
+    ultima_fila_grafica = 7 if es_eficiencia else 4 + len(resumen)
+    grafica.add_data(Reference(hoja, min_col=2, min_row=4, max_row=ultima_fila_grafica), titles_from_data=True)
+    grafica.set_categories(Reference(hoja, min_col=1, min_row=5, max_row=ultima_fila_grafica))
+    grafica.dLbls = DataLabelList(showVal=True)
+    hoja.add_chart(grafica, "D5")
+
+    detalle = libro.create_sheet("Detalle")
+    if es_eficiencia:
+        detalle.append(["PVG", "Cliente", "Ciudad", "Ingreso", "Inicio evaluado", "Horas", "Resultado"])
+        for fila in detalle_eficiencia:
+            detalle.append(fila)
+            for columna in (2, 3):
+                celda = detalle.cell(detalle.max_row, columna)
+                if celda.value is not None:
+                    celda.data_type = "s"
+        for columna, ancho in zip("ABCDEFG", (14, 42, 20, 24, 24, 14, 38)):
+            detalle.column_dimensions[columna].width = ancho
+    else:
+        detalle.append(["PVG", "Cliente", "Ciudad", "Ingreso", "Inicio", "Resultado al cierre"])
+    for pvg, cliente, ciudad, ingreso, inicio, estado in registros.order_by(
+        "fecha", "pk"
+    ).values_list("pvg", "cliente", "ciudad", "fecha", "fecha_inicio", "estado").iterator():
+        resultado = ("Anulado" if (estado or "").upper() == "ANULADO"
+                     else "Ejecutado" if inicio and inicio <= corte else "Pendiente al cierre")
+        fecha_ingreso = timezone.localtime(ingreso).date() if timezone.is_aware(ingreso) else ingreso.date()
+        detalle.append([pvg, cliente, ciudad, fecha_ingreso, inicio, resultado])
+        for columna in (2, 3):
+            if detalle.cell(detalle.max_row, columna).value is not None:
+                detalle.cell(detalle.max_row, columna).data_type = "s"
+    detalle.freeze_panes = "A2"
+    detalle.auto_filter.ref = detalle.dimensions
+    if not es_eficiencia:
+        for columna, ancho in zip("ABCDEF", (14, 42, 22, 16, 16, 26)):
+            detalle.column_dimensions[columna].width = ancho
+    for tabla, fila in ((hoja, 4), (detalle, 1)):
+        for celda in tabla[fila]:
+            celda.fill = PatternFill("solid", fgColor="253B53")
+            celda.font = Font(bold=True, color="FFFFFF")
+    archivo = BytesIO()
+    libro.save(archivo)
+    archivo.seek(0)
+    return FileResponse(
+        archivo, as_attachment=True,
+        filename=f"{nombre.lower()}-instalaciones-{desde}-{hasta}.xlsx",
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 from app_instalaciones.models.cuadroInstalaciones import (
     CuadroInsta,
@@ -2433,22 +2512,29 @@ def dashboard_instalaciones(request):
 
         # PVG INGRESADOS Y EJECUTADOS EN EL MISMO RANGO
 
-    pvg_ingresados_rango = 0
-    pvg_ejecutados_rango = 0
-    eficiencia_ejecucion_rango = 0
+    def fecha_filtro(nombre):
+        try:
+            return parse_date(request.GET.get(nombre) or "")
+        except ValueError:
+            return None
 
-    if fecha_mes:
-        pvg_ingresados_rango = qs.exclude(
-            estado__iexact="ANULADO"
-        ).count()
-
-        pvg_ejecutados_rango = qs.exclude(
-            estado__iexact="ANULADO"
-        ).filter(
-            fecha_inicio__isnull=False,
-            fecha_inicio__year=fecha_mes.year,
-            fecha_inicio__month=fecha_mes.month
-        ).count()
+    instalacion_desde = fecha_filtro("instalacion_desde") or fecha_corte.replace(day=1)
+    instalacion_hasta = fecha_filtro("instalacion_hasta") or fecha_corte
+    instalacion_desde, instalacion_hasta = sorted((instalacion_desde, instalacion_hasta))
+    cohorte = CuadroInsta.objects.filter(
+        fecha__date__range=(instalacion_desde, instalacion_hasta), pvg__isnull=False,
+    ).order_by()
+    ciudades_cumplimiento = request.GET.getlist("instalacion_ciudad")
+    if ciudades_cumplimiento:
+        cohorte = cohorte.filter(ciudad__in=ciudades_cumplimiento)
+    pvg_anulados_rango = cohorte.filter(estado__iexact="ANULADO").values("pvg").distinct().count()
+    registros_exportables = cohorte
+    cohorte = cohorte.exclude(estado__iexact="ANULADO")
+    pvg_ingresados_rango = cohorte.values("pvg").distinct().count()
+    pvg_ejecutados_rango = cohorte.filter(
+        fecha_inicio__lte=min(instalacion_hasta, fecha_corte),
+    ).values("pvg").distinct().count()
+    eficiencia_ejecucion_rango = None
 
     if pvg_ingresados_rango > 0:
         eficiencia_ejecucion_rango = round(
@@ -2458,6 +2544,94 @@ def dashboard_instalaciones(request):
     pendientes_ejecucion_rango = (
         pvg_ingresados_rango - pvg_ejecutados_rango
     )
+    grafica_instalaciones = [
+        ("Ingresados", pvg_ingresados_rango, "primary"),
+        ("Ejecutados", pvg_ejecutados_rango, "success"),
+        ("Pendientes al cierre", pendientes_ejecucion_rango, "warning"),
+        ("Anulados", pvg_anulados_rango, "secondary"),
+    ]
+    if seccion == "instalaciones" and request.GET.get("exportar_cumplimiento") == "1":
+        return exportar_cumplimiento_instalaciones(
+            registros_exportables, grafica_instalaciones, instalacion_desde,
+            instalacion_hasta, min(instalacion_hasta, fecha_corte),
+            ciudades_cumplimiento, eficiencia_ejecucion_rango,
+        )
+
+    eficiencia_desde, eficiencia_hasta = sorted((
+        fecha_filtro("eficiencia_desde") or fecha_corte.replace(day=1),
+        fecha_filtro("eficiencia_hasta") or fecha_corte,
+    ))
+    corte_hora = timezone.now()
+    resultados_eficiencia = {}
+    filas_eficiencia = []
+    ingresados_pasto, ejecutados_pasto, pendientes_pasto, anulados_pasto = set(), set(), set(), set()
+    exportar_eficiencia = request.GET.get("exportar_eficiencia") == "1"
+    if seccion == "instalaciones":
+        pasto = CuadroInsta.objects.filter(ciudad__iexact="PASTO", pvg__isnull=False).filter(
+            Q(fecha__date__range=(eficiencia_desde, eficiencia_hasta))
+            | Q(fecha__date__lt=eficiencia_desde, fecha_inicio__range=(eficiencia_desde, eficiencia_hasta))
+        )
+        for pvg, ingreso, inicio, hora, estado, cliente, ciudad in pasto.values_list(
+            "pvg", "fecha", "fecha_inicio", "hora_inicio", "estado", "cliente", "ciudad"
+        ):
+            previo = timezone.localtime(ingreso).date() < eficiencia_desde
+            inicio_dt = timezone.make_aware(datetime.combine(inicio, hora or time(8))) if inicio else None
+            iniciado_al_cierre = bool(inicio_dt and inicio_dt <= corte_hora and inicio <= eficiencia_hasta)
+            if (estado or "").upper() == "ANULADO":
+                if previo:
+                    continue
+                anulados_pasto.add(pvg)
+                etiqueta = "Anulado"
+            elif not inicio_dt or inicio_dt > corte_hora:
+                if previo:
+                    continue
+                resultado = 0
+                etiqueta = "Sin inicio registrado"
+            elif previo or inicio_dt - ingreso <= timedelta(hours=192):
+                resultado = 2
+                if previo:
+                    etiqueta = "Cumple (ingreso anterior al corte)"
+                elif inicio < eficiencia_desde:
+                    etiqueta = "Cumple (inicio anterior al corte)"
+                elif inicio_dt < ingreso:
+                    etiqueta = "Cumple (inicio anterior al ingreso)"
+                else:
+                    etiqueta = "Cumple ≤ 192 h"
+            else:
+                resultado = 1
+                etiqueta = "Fuera de meta (> 192 h)"
+            if etiqueta != "Anulado":
+                resultados_eficiencia[pvg] = max(resultado, resultados_eficiencia.get(pvg, 0))
+                if not previo:
+                    ingresados_pasto.add(pvg)
+                    (ejecutados_pasto if iniciado_al_cierre else pendientes_pasto).add(pvg)
+            if exportar_eficiencia:
+                filas_eficiencia.append((
+                    pvg, cliente, ciudad, timezone.localtime(ingreso).replace(tzinfo=None),
+                    inicio_dt.replace(tzinfo=None) if inicio_dt else None,
+                    round((inicio_dt - ingreso).total_seconds() / 3600, 2) if inicio_dt else None,
+                    etiqueta,
+                ))
+    total_eficiencia = len(resultados_eficiencia)
+    cumplen_eficiencia = sum(v == 2 for v in resultados_eficiencia.values())
+    grafica_eficiencia = [
+        ("Cumplen (192 h o excepción)", cumplen_eficiencia, "success"),
+        ("Fuera de meta (> 192 h)", sum(v == 1 for v in resultados_eficiencia.values()), "danger"),
+        ("Sin inicio registrado", sum(v == 0 for v in resultados_eficiencia.values()), "warning"),
+    ]
+    resumen_eficiencia = [
+        ("PVG ingresados", len(ingresados_pasto), "primary"),
+        ("Ejecutados", len(ejecutados_pasto), "success"),
+        ("Pendientes al cierre", len(pendientes_pasto - ejecutados_pasto), "warning"),
+        ("Anulados", len(anulados_pasto), "secondary"),
+    ]
+    porcentaje_eficiencia_pasto = round(100 * cumplen_eficiencia / total_eficiencia, 2) if total_eficiencia else None
+    if seccion == "instalaciones" and exportar_eficiencia:
+        return exportar_cumplimiento_instalaciones(
+            CuadroInsta.objects.none(), grafica_eficiencia + resumen_eficiencia,
+            eficiencia_desde, eficiencia_hasta, fecha_corte, ["Pasto"],
+            porcentaje_eficiencia_pasto, detalle_eficiencia=filas_eficiencia,
+        )
 
     # ALMACÉN
     registros_almacen = qs.exclude(
@@ -2645,6 +2819,18 @@ def dashboard_instalaciones(request):
         'total_cierre': total_cierre,
         'promedio_cierre_total': promedio_cierre_total,
         'pvg_ingresados_rango': pvg_ingresados_rango,
+        'grafica_instalaciones': grafica_instalaciones,
+        'grafica_eficiencia': grafica_eficiencia,
+        'eficiencia_desde': eficiencia_desde,
+        'eficiencia_hasta': eficiencia_hasta,
+        'total_eficiencia': total_eficiencia,
+        'porcentaje_eficiencia_pasto': porcentaje_eficiencia_pasto,
+        'resumen_eficiencia': resumen_eficiencia,
+        'escala_instalaciones': max(1, pvg_ingresados_rango, pvg_anulados_rango),
+        'instalacion_desde': instalacion_desde,
+        'instalacion_hasta': instalacion_hasta,
+        'ciudades_cumplimiento': ciudades_cumplimiento,
+        'opciones_ciudad_instalacion': ciudades_instalaciones,
         'pvg_ejecutados_rango': pvg_ejecutados_rango,
         'pendientes_ejecucion_rango': pendientes_ejecucion_rango,
         'eficiencia_ejecucion_rango': eficiencia_ejecucion_rango,

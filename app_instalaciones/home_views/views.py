@@ -425,21 +425,21 @@ def norm_si_no(v):
     return "SI" if s in ("SI", "SÍ", "YES", "Y", "1", "TRUE") else "NO"
 
 
-def find_tecnico_by_value(v, fallback_map=None):
+def find_tecnico_by_value(v, catalogo):
     """
     Acepta: ID numérico, nombre (case-insensitive), o mapea por diccionario.
     """
     if _is_empty(v):
         return None
-    if isinstance(v, (int,)) or (isinstance(v, str) and v.isdigit()):
-        pk = int(v)
-        return Tecnico.objects.filter(pk=pk).first()  # pylint: disable=no-member
-    if fallback_map:
-        m = fallback_map.get(str(v).strip(), None)
-        if m:
-            return Tecnico.objects.filter(pk=m).first()  # pylint: disable=no-member
-
-    return Tecnico.objects.filter(nombre__iexact=str(v).strip()).first()  # pylint: disable=no-member
+    clave = normalize_header(v)
+    if clave.isdecimal() or (clave.endswith(".0") and clave[:-2].isdecimal()):
+        pk = int(clave.removesuffix(".0"))
+        return next((t for t in catalogo if t.pk == pk), None)
+    exactos = [t for t in catalogo if normalize_header(t.nombre) == clave]
+    coincidencias = exactos or [
+        t for t in catalogo if normalize_header(t.nombre).startswith(clave + " ")
+    ]
+    return coincidencias[0] if len(coincidencias) == 1 else None
 
 
 def find_ejecutivo_by_value(v, fallback_map=None):
@@ -456,7 +456,9 @@ def find_ejecutivo_by_value(v, fallback_map=None):
 
 
 def normalize_header(h):
-    return str(h).strip().lower() if h is not None else ""
+    from unicodedata import normalize, combining
+    texto = " ".join(str(h).casefold().split()) if h is not None else ""
+    return "".join(c for c in normalize("NFKD", texto) if not combining(c))
 
 
 # ------------------ Vista de importación ------------------
@@ -492,16 +494,12 @@ def importar_excel(request):
             def get(row, *names):
                 for n in names:
                     idx = header_map.get(normalize_header(n))
-                    if idx is not None and idx < len(row):
+                    if idx is not None and idx < len(row) and not _is_empty(row[idx]):
                         return row[idx]
                 return None
 
             # Fallbacks opcionales (si aún los quieres)
-            tecnico_map = {
-                "Ricardo": 1, "Giovanny": 2, "Juan": 3, "Francisco": 4,
-                "German": 5, "Willinthon": 6, "Jhon": 7, "Guido": 8,
-                "Esneyder": 9, "Diego": 10, "-----": 11
-            }
+            catalogo_tecnicos = list(Tecnico.objects.all())
             ejecutivo_map = {
                 "Francisco Silva": 1, "Andrea Trujillo": 2,
                 "Yamile David": 3, "-----": 4
@@ -529,15 +527,21 @@ def importar_excel(request):
 
                     bodega = get(fila, "Bodega", "en_bodega")
                     inicio = get(fila, "Inicio", "fecha_inicio")
+                    termina = get(fila, "Termina", "Fecha de terminación", "fecha_terminacion")
+                    legalizacion = get(
+                        fila, "Fecha de legalización", "Fecha legalización",
+                        "Fecha de finalización", "finaliza",
+                    )
                     orden = get(fila, "Orden", "orden")
+                    estado_excel = get(fila, "Estado", "estado")
                     obs = get(fila, "Observación",
                               "Observacion", "observacion")
                     ejecutivo_v = get(fila, "Ejecutivo", "ejecutivo")
 
-                    tec1_v = get(fila, "Técnico 1")
-                    tec2_v = get(fila, "Técnico 2")
+                    tec1_v = get(fila, "Técnico 1", "tecnico1", "tecnico_1")
+                    tec2_v = get(fila, "Técnico 2", "tecnico2", "tecnico_2")
                     if tec1_v is None and tec2_v is None:
-                        tecnicos_comb = get(fila, "Técnicos")
+                        tecnicos_comb = get(fila, "Técnicos", "Técnico", "Nombre del técnico")
                         if tecnicos_comb:
                             partes = [t.strip() for t in str(tecnicos_comb).replace(
                                 "/", ",").split(",") if t.strip()]
@@ -570,8 +574,11 @@ def importar_excel(request):
                             continue
 
                     # Resolver FKs (ID o nombre)
-                    t1 = find_tecnico_by_value(tec1_v, tecnico_map)
-                    t2 = find_tecnico_by_value(tec2_v, tecnico_map)
+                    t1 = find_tecnico_by_value(tec1_v, catalogo_tecnicos)
+                    t2 = find_tecnico_by_value(tec2_v, catalogo_tecnicos)
+                    for valor, tecnico in ((tec1_v, t1), (tec2_v, t2)):
+                        if valor is not None and tecnico is None:
+                            messages.warning(request, f"Fila {idx}: no se encontró un técnico único para «{valor}».")
                     ej = find_ejecutivo_by_value(ejecutivo_v, ejecutivo_map)
 
                     data = {
@@ -586,6 +593,8 @@ def importar_excel(request):
 
                         "en_bodega": en_bodega,
                         "fecha_inicio": fecha_ini,
+                        "fecha_terminacion": to_date(termina),
+                        "finaliza": to_date(legalizacion),
                         "orden": norm_text(orden),
                         "observacion": norm_text(obs),
                         "tecnico1": t1.pk if t1 else None,
@@ -595,6 +604,7 @@ def importar_excel(request):
 
                     # Usa el ModelForm con modo_import para la política de fechas y reglas de negocio
                     form = CuadroInstaForm(data=data, modo_import=True)
+                    form.estado_importado = (norm_text(estado_excel) or "").strip().upper()
                     if form.is_valid():
                         obj = form.save(commit=False)
                         obj.usuario = request.user

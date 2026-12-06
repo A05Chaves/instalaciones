@@ -1,6 +1,6 @@
 from django import forms
 from datetime import timedelta
-from django.utils.timezone import now
+from django.utils.timezone import localtime, now
 from app_instalaciones.models.cuadroInstalaciones import CuadroInsta, Tecnico, Ejecutivo, Ciudad
 from django import forms
 from app_instalaciones.models.cuadroInstalaciones import Mantenimiento, Tecnico
@@ -57,6 +57,10 @@ class CuadroInstaForm(forms.ModelForm):
         required=False
     )
 
+    hora_inicio = forms.TimeField(
+        required=False, widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+    )
+
     finaliza = forms.DateField(
         widget=forms.DateInput(
             format='%Y-%m-%d',
@@ -80,7 +84,10 @@ class CuadroInstaForm(forms.ModelForm):
     direccion = forms.CharField(label='Dirección', max_length=100)
     instalacion = forms.CharField(
         widget=forms.Textarea(attrs={'rows': 2}), required=False)
-    dias_cotizados = forms.IntegerField(required=False)
+    dias_cotizados = forms.IntegerField(
+        required=False, initial=1,
+        help_text="Antes de legalizar, revisa que los días correspondan al tiempo de ejecución.",
+    )
     en_bodega = forms.ChoiceField(choices=CuadroInsta.BODEGA, required=False)
     estado = forms.CharField(max_length=50, required=False)
     observacion = forms.CharField(
@@ -99,7 +106,7 @@ class CuadroInstaForm(forms.ModelForm):
         fields = [
             'pvg', 'fecha', 'codigo', 'cliente', 'ciudad', 'direccion',
             'instalacion', 'dias_cotizados', 'en_bodega',
-            'fecha_inicio', 'fecha_terminacion', 'finaliza', 'orden',
+            'fecha_inicio', 'hora_inicio', 'fecha_terminacion', 'finaliza', 'orden',
             'tecnico1', 'tecnico2', 'estado', 'observacion', 'ejecutivo'
         ]
 
@@ -147,6 +154,8 @@ class CuadroInstaForm(forms.ModelForm):
 
         disabled_fields = ['fecha_terminacion', 'finaliza', 'estado']
         for field in disabled_fields:
+            if self.modo_import and field != 'estado':
+                continue
             self.fields[field].disabled = True
             self.fields[field].widget.attrs.update(
                 {'class': 'form-control bg-light text-muted'})
@@ -223,7 +232,19 @@ class CuadroInstaForm(forms.ModelForm):
         tecnico1 = cleaned_data.get('tecnico1')
         tecnico2 = cleaned_data.get('tecnico2')
         fecha_inicio = cleaned_data.get('fecha_inicio')
+        if not self.modo_import and not self.fields['hora_inicio'].disabled:
+            if not fecha_inicio:
+                cleaned_data['hora_inicio'] = None
+            elif not cleaned_data.get('hora_inicio') and fecha_inicio != self.instance.fecha_inicio:
+                cleaned_data['hora_inicio'] = localtime().time().replace(second=0, microsecond=0)
         dias_cotizados = cleaned_data.get('dias_cotizados')
+        estado_importado = getattr(self, "estado_importado", "")
+        legalizado_excel = self.modo_import and (
+            estado_importado == "LEGALIZADO"
+            or (not estado_importado and orden and orden.strip().lower() != "anulado")
+        )
+        if (not self.modo_import or legalizado_excel) and dias_cotizados is None and 'dias_cotizados' not in self.errors:
+            dias_cotizados = cleaned_data['dias_cotizados'] = 1
         orden = cleaned_data.get('orden')
 
         # Restaurar fecha original si viene vacía en edición
@@ -273,7 +294,7 @@ class CuadroInstaForm(forms.ModelForm):
             )
 
         # Calcular fecha de terminación
-        if fecha_inicio and dias_cotizados is not None:
+        if not self.modo_import and fecha_inicio and dias_cotizados is not None:
             cleaned_data['fecha_terminacion'] = fecha_inicio + \
                 timedelta(days=dias_cotizados)
 
@@ -291,12 +312,37 @@ class CuadroInstaForm(forms.ModelForm):
         # Estados
         if orden and str(orden).strip().lower() == "anulado":
             cleaned_data['estado'] = "ANULADO"
-            cleaned_data['finaliza'] = None
+            if not self.modo_import:
+                cleaned_data['finaliza'] = None
             return cleaned_data
 
-        if orden:
+        if legalizado_excel:
+            fecha_legalizacion = cleaned_data.get('finaliza')
+            if fecha_legalizacion:
+                if not cleaned_data.get('fecha_terminacion'):
+                    cleaned_data['fecha_terminacion'] = fecha_legalizacion
+                if not fecha_inicio:
+                    cleaned_data['fecha_inicio'] = fecha_legalizacion - timedelta(days=1)
+            elif fecha_inicio and dias_cotizados is not None and not cleaned_data.get('fecha_terminacion'):
+                cleaned_data['fecha_terminacion'] = fecha_inicio + timedelta(days=dias_cotizados)
             cleaned_data['estado'] = "LEGALIZADO"
-            if not cleaned_data.get('finaliza'):
+            cleaned_data['en_bodega'] = "SI"
+        elif orden:
+            cerrando = (
+                not self.instance.pk
+                or self.instance.estado != "LEGALIZADO"
+                or orden != self.instance.orden
+            )
+            if cerrando:
+                if not fecha_inicio and not self.modo_import:
+                    self.add_error(
+                        'fecha_inicio',
+                        "Ingresa una fecha de inicio antes de cerrar la orden y revisa que los días correspondan al tiempo de ejecución.",
+                    )
+                    return cleaned_data
+                cleaned_data['en_bodega'] = "SI"
+            cleaned_data['estado'] = "LEGALIZADO"
+            if cerrando and not self.modo_import and not cleaned_data.get('finaliza') and self.instance.estado != "LEGALIZADO":
                 cleaned_data['finaliza'] = now().date()
         elif fecha_inicio:
             cleaned_data['estado'] = "PROGRAMADO"

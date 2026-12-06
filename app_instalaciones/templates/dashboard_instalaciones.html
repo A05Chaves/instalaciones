@@ -46,6 +46,7 @@ Dashboard Instalaciones
     <a class="nav-link {% if seccion == 'facturacion' %}active{% endif %}" href="?seccion=facturacion"><i class="fas fa-file-invoice-dollar me-1"></i>Facturación</a>
 </nav>
 
+{% if seccion != "instalaciones" %}
 <div class="card border-0 shadow-sm mb-4">
     <div class="card-body">
         <form method="GET" class="row g-3 align-items-end">
@@ -96,6 +97,8 @@ Dashboard Instalaciones
         </form>
     </div>
 </div>
+
+{% endif %}
 
 {% if seccion == "mantenimientos" and puede_ver_indicadores_mantenimiento %}
 <section id="indicadores-mantenimiento-dashboard" class="mb-5" aria-labelledby="titulo-indicadores-mantenimiento">
@@ -281,7 +284,6 @@ Dashboard Instalaciones
 {% if seccion == "resumen" %}
 <div class="row g-4 mb-4">
     <div class="col-12 col-md-6 col-xl"><a href="?seccion=instalaciones" class="indicador-enlace"><div class="card border-0 shadow-sm h-100"><div class="card-body text-center"><small class="text-muted">PVG ingresados</small><h2 class="fw-bold text-primary mb-0">{{ total_pvg }}</h2><small>Ver instalaciones</small></div></div></a></div>
-    <div class="col-12 col-md-6 col-xl"><a href="?seccion=instalaciones" class="indicador-enlace"><div class="card border-0 shadow-sm h-100"><div class="card-body text-center"><small class="text-muted">Eficiencia instalación</small><h2 class="fw-bold text-success mb-0">{{ eficiencia_instalacion }}%</h2><small>Meta ≤ 8 días</small></div></div></a></div>
     {% if puede_ver_indicadores_mantenimiento %}<div class="col-12 col-md-6 col-xl"><a href="?seccion=mantenimientos" class="indicador-enlace"><div class="card border-danger shadow-sm h-100"><div class="card-body text-center"><small class="text-muted">Mantenimientos pendientes</small><h2 class="fw-bold text-danger mb-0">{{ pendientes_fecha }}</h2><small>{{ pendientes_prioritarios }} prioritarios</small></div></div></a></div>{% endif %}
     <div class="col-12 col-md-6 col-xl"><a href="?seccion=almacen" class="indicador-enlace"><div class="card border-0 shadow-sm h-100"><div class="card-body text-center"><small class="text-muted">Cumplimiento almacén</small><h2 class="fw-bold text-info mb-0">{{ eficiencia_almacen }}%</h2><small>Meta ≤ 2 días</small></div></div></a></div>
     <div class="col-12 col-md-6 col-xl"><a href="?seccion=facturacion" class="indicador-enlace"><div class="card border-0 shadow-sm h-100"><div class="card-body text-center"><small class="text-muted">Cumplimiento facturación</small><h2 class="fw-bold text-warning mb-0">{{ eficiencia_facturacion }}%</h2><small>Meta ≤ 2 días</small></div></div></a></div>
@@ -305,7 +307,7 @@ Dashboard Instalaciones
         <div class="card border-0 shadow-sm h-100">
             <div class="card-body text-center">
                 <small class="text-muted">Ingresados y ejecutados dentro del mes</small>
-                <h2 class="fw-bold text-primary mb-0">{{ eficiencia_ejecucion_rango }}%</h2>
+                <h2 class="fw-bold text-primary mb-0">{% if pvg_ingresados_rango %}{{ eficiencia_ejecucion_rango }}%{% else %}Sin datos{% endif %}</h2>
                 <small class="text-muted">
                     {{ pvg_ejecutados_rango }} de {{ pvg_ingresados_rango }}
                 </small>
@@ -430,7 +432,7 @@ Dashboard Instalaciones
                         <tr>
                             <th>Cumplimiento</th>
                             <td class="fw-bold">
-                                {{ eficiencia_ejecucion_rango }}%
+                                {% if pvg_ingresados_rango %}{{ eficiencia_ejecucion_rango }}%{% else %}Sin datos{% endif %}
                             </td>
                         </tr>
                     </tbody>
@@ -568,19 +570,99 @@ Dashboard Instalaciones
 
 {% if seccion == "instalaciones" %}
 <section>
-    <div class="d-flex justify-content-between align-items-center mb-3"><div><h3 class="fw-bold mb-1"><i class="fas fa-tools text-primary me-2"></i>Instalaciones</h3><p class="text-muted mb-0">Cumplimiento desde el ingreso hasta el inicio de instalación.</p></div></div>
-    <div class="row g-3 mb-4">
-        <div class="col-md-3"><a href="#detalle-instalaciones" class="indicador-enlace"><div class="card shadow-sm h-100"><div class="card-body text-center"><small>Total ingresados</small><h2>{{ total_pvg }}</h2></div></div></a></div>
-        <div class="col-md-3"><a href="#detalle-instalaciones" class="indicador-enlace"><div class="card border-success shadow-sm h-100"><div class="card-body text-center"><small>Cumplen ≤ 8 días</small><h2 class="text-success">{{ cumple_instalacion }}</h2><small>{{ eficiencia_instalacion }}%</small></div></div></a></div>
-        <div class="col-md-3"><a href="#detalle-instalaciones" class="indicador-enlace"><div class="card border-danger shadow-sm h-100"><div class="card-body text-center"><small>Fuera de meta</small><h2 class="text-danger">{{ fuera_instalacion }}</h2></div></div></a></div>
-        <div class="col-md-3"><a href="#detalle-instalaciones" class="indicador-enlace"><div class="card border-warning shadow-sm h-100"><div class="card-body text-center"><small>Pendientes</small><h2 class="text-warning">{{ pendiente_instalacion }}</h2></div></div></a></div>
-    </div>
-    <div id="detalle-instalaciones" class="card shadow-sm border-0">
-        <div class="card-header bg-primary text-white"><strong>Detalle del resultado de instalaciones</strong></div>
-        <div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>PVG / código</th><th>Ingreso</th><th>Inicio</th><th>Días</th><th>Cliente</th><th>Ciudad</th><th>Resultado</th></tr></thead><tbody>
-        {% for item in detalle_instalaciones %}<tr class="{% if not item.fecha_inicio %}fila-pendiente{% elif item.dias_instalacion <= 8 %}fila-cumple{% else %}fila-incumple{% endif %}"><td>{{ item.pvg|default:item.codigo|default:"—" }}</td><td>{{ item.fecha|date:"Y-m-d" }}</td><td>{{ item.fecha_inicio|date:"Y-m-d"|default:"—" }}</td><td>{{ item.dias_instalacion|default:"—" }}</td><td>{{ item.cliente }}</td><td>{{ item.ciudad|default:"—" }}</td><td>{% if item.estado|upper == "ANULADO" %}<span class="badge bg-secondary">Anulado</span>{% elif not item.fecha_inicio %}<span class="badge bg-warning text-dark">Pendiente</span>{% elif item.dias_instalacion <= 8 %}<span class="badge bg-success">Cumplió</span>{% else %}<span class="badge bg-danger">Fuera de meta</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="7" class="text-center text-muted py-4">No hay instalaciones para los filtros seleccionados.</td></tr>{% endfor %}
-        </tbody></table></div>
-    </div>
+    <details name="indicadores-instalaciones" class="card shadow-sm mb-3" {% if request.GET.panel == 'cumplimiento' %}open{% endif %}>
+        <summary class="card-header fw-semibold">Cumplimiento de instalaciones</summary>
+        <div class="card-body">
+            <p>El indicador compara los PVG ingresados en el intervalo seleccionado con los realizados al cierre. Se cuentan las instalaciones que iniciaron durante el intervalo y las que iniciaron antes, siempre que su PVG se haya creado dentro del periodo seleccionado. Los PVG anulados no se incluyen en el cálculo.</p>
+            <div class="row g-3 align-items-center mb-3">
+            <div class="col-12 col-xl-8">
+            <form method="get" class="d-flex flex-wrap align-items-end gap-3">
+                <input type="hidden" name="seccion" value="instalaciones">
+                <input type="hidden" name="panel" value="cumplimiento">
+                <input type="hidden" name="eficiencia_desde" value="{{ eficiencia_desde|date:'Y-m-d' }}">
+                <input type="hidden" name="eficiencia_hasta" value="{{ eficiencia_hasta|date:'Y-m-d' }}">
+                {% if mes %}<input type="hidden" name="mes" value="{{ mes }}">{% endif %}
+                {% for ciudad in ciudades_seleccionadas %}<input type="hidden" name="ciudad" value="{{ ciudad }}">{% endfor %}
+                <label>Desde<input type="date" class="form-control" name="instalacion_desde" value="{{ instalacion_desde|date:'Y-m-d' }}" required></label>
+                <label>Hasta<input type="date" class="form-control" name="instalacion_hasta" value="{{ instalacion_hasta|date:'Y-m-d' }}" required></label>
+                <details class="border rounded p-2">
+                    <summary>Ciudades{% if ciudades_cumplimiento %} ({{ ciudades_cumplimiento|length }}){% endif %}</summary>
+                    <div class="border rounded p-2 overflow-auto" style="max-height: 9rem;">
+                        {% for ciudad in opciones_ciudad_instalacion %}
+                        <label class="d-block">
+                            <input type="checkbox" class="form-check-input me-1" name="instalacion_ciudad" value="{{ ciudad }}" {% if ciudad in ciudades_cumplimiento %}checked{% endif %}>
+                            {{ ciudad }}
+                        </label>
+                        {% empty %}<small>No hay ciudades registradas.</small>{% endfor %}
+                    </div>
+                    <small class="text-muted">Si no marcas ninguna, se incluyen todas.</small>
+                </details>
+                <button class="btn btn-primary">Aplicar filtros</button>
+                <button class="btn btn-outline-success" name="exportar_cumplimiento" value="1">Exportar a Excel</button>
+            </form>
+            </div>
+            <div class="col-12 col-xl-4">
+                <figure class="border rounded p-3 mb-0">
+                    <figcaption class="fw-semibold mb-2">PVG del intervalo</figcaption>
+                    {% for etiqueta, cantidad, color in grafica_instalaciones %}
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between gap-2 small"><span>{{ etiqueta }}</span><strong>{{ cantidad }}</strong></div>
+                        <div class="progress" style="height: .45rem" aria-hidden="true">
+                            <div class="progress-bar bg-{{ color }}" style="width: {% widthratio cantidad escala_instalaciones 100 %}%"></div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </figure>
+            </div>
+            </div>
+            <div class="row g-3">
+                <div class="col-6 col-md"><small>PVG ingresados</small><div class="h4">{{ pvg_ingresados_rango }}</div></div>
+                <div class="col-6 col-md"><small>Ejecutados (en proceso)</small><div class="h4">{{ pvg_ejecutados_rango }}</div></div>
+                <div class="col-6 col-md"><small>Pendientes al cierre</small><div class="h4">{{ pendientes_ejecucion_rango }}</div></div>
+                <div class="col-6 col-md"><small>Cumplimiento</small><div class="h4">{% if pvg_ingresados_rango %}{{ eficiencia_ejecucion_rango }}%{% else %}Sin datos{% endif %}</div></div>
+            </div>
+        </div>
+    </details>
+    <details name="indicadores-instalaciones" class="card shadow-sm mb-3" {% if request.GET.panel == 'eficiencia' %}open{% endif %}>
+        <summary class="card-header fw-semibold">Eficiencia en instalaciones <small class="text-muted">· Pasto</small></summary>
+        <div class="card-body">
+            <p>Cumplen los PVG que iniciaron en un máximo de 192 horas o que ya habían iniciado al registrarse. También cuentan como cumplidos los PVG ingresados antes del intervalo que iniciaron durante el corte. Se excluyen los anulados.</p>
+            <div class="row g-3 align-items-center">
+                <div class="col-12 col-xl-8">
+                    <form method="get" class="d-flex flex-wrap align-items-end gap-3">
+                        <input type="hidden" name="seccion" value="instalaciones">
+                        <input type="hidden" name="panel" value="eficiencia">
+                        <input type="hidden" name="instalacion_desde" value="{{ instalacion_desde|date:'Y-m-d' }}">
+                        <input type="hidden" name="instalacion_hasta" value="{{ instalacion_hasta|date:'Y-m-d' }}">
+                        {% for ciudad in ciudades_cumplimiento %}<input type="hidden" name="instalacion_ciudad" value="{{ ciudad }}">{% endfor %}
+                        <label>Desde<input type="date" class="form-control" name="eficiencia_desde" value="{{ eficiencia_desde|date:'Y-m-d' }}" required></label>
+                        <label>Hasta<input type="date" class="form-control" name="eficiencia_hasta" value="{{ eficiencia_hasta|date:'Y-m-d' }}" required></label>
+                        <button class="btn btn-primary">Aplicar intervalo</button>
+                        <button class="btn btn-outline-success" name="exportar_eficiencia" value="1">Exportar a Excel</button>
+                    </form>
+                </div>
+                <div class="col-12 col-xl-4">
+                    <figure class="border rounded p-3 mb-0">
+                        <figcaption class="fw-semibold mb-2">Resultado de la meta · {{ total_eficiencia }} PVG en Pasto</figcaption>
+                        {% for etiqueta, cantidad, color in grafica_eficiencia %}
+                        <div class="mb-2">
+                            <div class="d-flex justify-content-between gap-2 small"><span>{{ etiqueta }}</span><strong>{{ cantidad }}</strong></div>
+                            <div class="progress" style="height: .45rem" aria-hidden="true">
+                                <div class="progress-bar bg-{{ color }}" style="width: {% widthratio cantidad total_eficiencia 100 %}%"></div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </figure>
+                </div>
+            </div>
+            <div class="row g-3 mt-2">
+                {% for etiqueta, cantidad, color in resumen_eficiencia %}
+                <div class="col-6 col-md"><small>{{ etiqueta }}</small><div class="h4">{{ cantidad }}</div></div>
+                {% endfor %}
+                <div class="col-6 col-md"><small>Cumplimiento</small><div class="h4">{% if total_eficiencia %}{{ porcentaje_eficiencia_pasto }}%{% else %}Sin datos{% endif %}</div></div>
+            </div>
+        </div>
+    </details>
 </section>
 {% endif %}
 

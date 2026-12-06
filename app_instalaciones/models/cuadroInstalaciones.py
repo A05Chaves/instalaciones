@@ -136,7 +136,7 @@ class CuadroInsta(models.Model):
     direccion = models.CharField(max_length=100, null=True, blank=True)
 
     instalacion = models.TextField(null=True, blank=True)
-    dias_cotizados = models.IntegerField(null=True, blank=True)
+    dias_cotizados = models.IntegerField(null=True, blank=True, default=1)
     cantidad_tecnicos = models.IntegerField(null=True, blank=True)
 
     en_bodega = models.CharField(
@@ -144,6 +144,7 @@ class CuadroInsta(models.Model):
     )
 
     fecha_inicio = models.DateField(null=True, blank=True)
+    hora_inicio = models.TimeField(null=True, blank=True, verbose_name="Hora de inicio")
     fecha_terminacion = models.DateField(null=True, blank=True)
     finaliza = models.DateField(null=True, blank=True)
 
@@ -164,37 +165,42 @@ class CuadroInsta(models.Model):
     # METODO PARA CALCULAR TIEMPO DE DEMORA EN EL INDICADOR DE FACTURACION
 
     def save(self, *args, **kwargs):
+        anterior = None
+        if self.pk:
+            anterior = type(self).objects.using(
+                kwargs.get("using") or self._state.db
+            ).filter(pk=self.pk).values(
+                "finaliza", "fecha_alistado", "fecha_facturacion",
+                "alistado", "estado_facturacion",
+            ).first()
+        decisiones = {"FACTURADO", "RETENIDO"}
+        if anterior:
+            for campo in ("finaliza", "fecha_alistado", "fecha_facturacion"):
+                if anterior[campo]:
+                    setattr(self, campo, anterior[campo])
         # Si no está legalizado, no puede estar alistado ni facturado
         if self.estado != "LEGALIZADO":
             self.alistado = False
-            self.fecha_alistado = None
             self.facturado = False
             self.estado_facturacion = "PENDIENTE"
-            self.fecha_facturacion = None
 
         else:
             # Alistado
-            if self.alistado and not self.fecha_alistado:
-                self.fecha_alistado = timezone.now().date()
+            if self.alistado and not self.fecha_alistado and not (anterior and anterior["alistado"]):
+                self.fecha_alistado = timezone.localdate()
 
             if not self.alistado:
-                self.fecha_alistado = None
                 self.facturado = False
                 self.estado_facturacion = "PENDIENTE"
-                self.fecha_facturacion = None
 
             # Facturado solo si ya está alistado
-            decision_facturacion = self.estado_facturacion in {
-                "FACTURADO", "RETENIDO"
-            }
+            decision_facturacion = self.estado_facturacion in decisiones
 
-            if decision_facturacion and self.alistado and not self.fecha_facturacion:
-                self.fecha_facturacion = timezone.now().date()
+            if (decision_facturacion and self.alistado and not self.fecha_facturacion
+                    and not (anterior and anterior["estado_facturacion"] in decisiones)):
+                self.fecha_facturacion = timezone.localdate()
 
             self.facturado = self.estado_facturacion == "FACTURADO"
-
-            if not decision_facturacion:
-                self.fecha_facturacion = None
 
         super().save(*args, **kwargs)
 
