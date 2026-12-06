@@ -617,9 +617,9 @@ Dashboard Instalaciones
             </div>
             <div class="row g-3">
                 <div class="col-6 col-md"><small>PVG ingresados</small><div class="h4">{{ pvg_ingresados_rango }}</div></div>
-                <div class="col-6 col-md"><small>Ejecutados (en proceso)</small><div class="h4">{{ pvg_ejecutados_rango }}</div></div>
+                <div class="col-6 col-md"><small>Ejecutados dentro del periodo</small><div class="h4">{{ pvg_ejecutados_rango }}</div></div>
                 <div class="col-6 col-md"><small>Pendientes al cierre</small><div class="h4">{{ pendientes_ejecucion_rango }}</div></div>
-                <div class="col-6 col-md"><small>Cumplimiento</small><div class="h4">{% if pvg_ingresados_rango %}{{ eficiencia_ejecucion_rango }}%{% else %}Sin datos{% endif %}</div></div>
+                <div class="col-6 col-md"><small>Cumplimiento (ejecutados mes/PVG ingresados)</small><div class="h4">{% if pvg_ingresados_rango %}{{ eficiencia_ejecucion_rango }}%{% else %}Sin datos{% endif %}</div></div>
             </div>
         </div>
     </details>
@@ -658,8 +658,11 @@ Dashboard Instalaciones
             <div class="row g-3 mt-2">
                 {% for etiqueta, cantidad, color in resumen_eficiencia %}
                 <div class="col-6 col-md"><small>{{ etiqueta }}</small><div class="h4">{{ cantidad }}</div></div>
+                {% if etiqueta == "Ejecutados" %}
+                <div class="col-6 col-md"><small>Cumplen</small><div class="h4">{{ cumplen_eficiencia }}</div></div>
+                {% endif %}
                 {% endfor %}
-                <div class="col-6 col-md"><small>Cumplimiento</small><div class="h4">{% if total_eficiencia %}{{ porcentaje_eficiencia_pasto }}%{% else %}Sin datos{% endif %}</div></div>
+                <div class="col-6 col-md"><small>Eficiencia (Cumplen 8 días/PVG ingresados)</small><div class="h4">{% if total_eficiencia %}{{ porcentaje_eficiencia_pasto }}%{% else %}Sin datos{% endif %}</div></div>
             </div>
         </div>
     </details>

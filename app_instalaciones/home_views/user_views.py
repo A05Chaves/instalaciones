@@ -33,7 +33,7 @@ from openpyxl.styles import Font, PatternFill
 
 
 def exportar_cumplimiento_instalaciones(registros, resumen, desde, hasta, corte, ciudades, porcentaje,
-                                        *, detalle_eficiencia=None):
+                                        *, detalle_eficiencia=None, cumplimiento_corte=None):
     es_eficiencia = detalle_eficiencia is not None
     nombre = "Eficiencia" if es_eficiencia else "Cumplimiento"
     libro = Workbook()
@@ -48,7 +48,11 @@ def exportar_cumplimiento_instalaciones(registros, resumen, desde, hasta, corte,
         hoja.append([etiqueta, cantidad])
     hoja.append([nombre, porcentaje / 100 if porcentaje is not None else "Sin datos"])
     hoja.cell(hoja.max_row, 2).number_format = "0.00%"
-    hoja.column_dimensions["A"].width = 34
+    if es_eficiencia:
+        hoja.append(["Cumplimiento (ejecutados/PVG ingresados)",
+                     cumplimiento_corte / 100 if cumplimiento_corte is not None else "Sin datos"])
+        hoja.cell(hoja.max_row, 2).number_format = "0.00%"
+    hoja.column_dimensions["A"].width = 46 if es_eficiencia else 34
     hoja.column_dimensions["B"].width = 18
     hoja.column_dimensions["D"].width = 18
     for celda in ("B2", "D2"):
@@ -2626,11 +2630,13 @@ def dashboard_instalaciones(request):
         ("Anulados", len(anulados_pasto), "secondary"),
     ]
     porcentaje_eficiencia_pasto = round(100 * cumplen_eficiencia / total_eficiencia, 2) if total_eficiencia else None
+    cumplimiento_corte_pasto = round(100 * len(ejecutados_pasto) / len(ingresados_pasto), 2) if ingresados_pasto else None
     if seccion == "instalaciones" and exportar_eficiencia:
         return exportar_cumplimiento_instalaciones(
             CuadroInsta.objects.none(), grafica_eficiencia + resumen_eficiencia,
             eficiencia_desde, eficiencia_hasta, fecha_corte, ["Pasto"],
             porcentaje_eficiencia_pasto, detalle_eficiencia=filas_eficiencia,
+            cumplimiento_corte=cumplimiento_corte_pasto,
         )
 
     # ALMACÉN
@@ -2824,7 +2830,9 @@ def dashboard_instalaciones(request):
         'eficiencia_desde': eficiencia_desde,
         'eficiencia_hasta': eficiencia_hasta,
         'total_eficiencia': total_eficiencia,
+        'cumplen_eficiencia': cumplen_eficiencia,
         'porcentaje_eficiencia_pasto': porcentaje_eficiencia_pasto,
+        'cumplimiento_corte_pasto': cumplimiento_corte_pasto,
         'resumen_eficiencia': resumen_eficiencia,
         'escala_instalaciones': max(1, pvg_ingresados_rango, pvg_anulados_rango),
         'instalacion_desde': instalacion_desde,
