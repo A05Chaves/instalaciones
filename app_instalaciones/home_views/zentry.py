@@ -224,8 +224,27 @@ def guardar_novedad(request, accion):
         hasta = parse_date(request.POST.get("hasta", ""))
         tecnico = Tecnico.objects.get(pk=request.POST.get("tecnico"))
         motivo = request.POST.get("motivo")
+        if motivo in NovedadZentry.NOVEDADES_LABORALES:
+            hasta = desde
         if not desde or not hasta or desde > hasta or motivo not in dict(NovedadZentry.MOTIVOS):
             raise ValueError
+        if motivo in NovedadZentry.NOVEDADES_LABORALES:
+            with transaction.atomic():
+                Tecnico.objects.select_for_update().get(pk=tecnico.pk)
+                fechas = NovedadZentry.objects.filter(tecnico=tecnico)
+                if (
+                    motivo == NovedadZentry.VINCULACION
+                    and fechas.filter(motivo=NovedadZentry.DESVINCULACION, desde__lt=desde).exists()
+                    or motivo == NovedadZentry.DESVINCULACION
+                    and fechas.filter(motivo=NovedadZentry.VINCULACION, desde__gt=desde).exists()
+                ):
+                    messages.error(request, "El último día trabajado no puede ser anterior al primero.")
+                    return
+                NovedadZentry.objects.update_or_create(
+                    tecnico=tecnico, motivo=motivo, defaults={"desde": desde, "hasta": desde},
+                )
+            messages.success(request, "Fecha laboral guardada. El indicador se ajustó al periodo trabajado.")
+            return
         NovedadZentry.objects.get_or_create(tecnico=tecnico, motivo=motivo, desde=desde, hasta=hasta)
         messages.success(request, "Novedad guardada. La meta del técnico se ajustó para esas fechas.")
     except (ValueError, TypeError, KeyError, Tecnico.DoesNotExist):
@@ -241,7 +260,11 @@ def guardar_tiempo_manual(request, mes, fin):
         if (not dia or not mes <= dia <= fin or dia.weekday() == 6 or not coincidencia
                 or not nota or len(nota) > 1000
                 or DiaNoLaboralTecnico.objects.filter(fecha=dia).exists()
-                or NovedadZentry.objects.filter(tecnico=tecnico, desde__lte=dia, hasta__gte=dia).exists()):
+                or NovedadZentry.objects.filter(tecnico=tecnico, desde__lte=dia, hasta__gte=dia).exclude(
+                    motivo__in=NovedadZentry.NOVEDADES_LABORALES,
+                ).exists()
+                or NovedadZentry.objects.filter(tecnico=tecnico, motivo=NovedadZentry.DESVINCULACION, desde__lt=dia).exists()
+                or NovedadZentry.objects.filter(tecnico=tecnico, motivo=NovedadZentry.VINCULACION, desde__gt=dia).exists()):
             raise ValueError
         h, m, s = coincidencia.groups()
         segundos = int(h) * 3600 + int(m) * 60 + int(s or 0)
@@ -264,7 +287,11 @@ def calcular_periodo(mes, fin):
     festivos = set(DiaNoLaboralTecnico.objects.filter(fecha__range=(mes, fin)).values_list("fecha", flat=True))
     horarios = {(j.tipo, j.dia_semana): j.horas_dia if j.activo else 0 for j in JornadaLaboralTecnico.objects.all()}
     rotaciones = dict(RotacionTecnicoDisponible.objects.filter(fecha_sabado__range=(mes, fin)).values_list("fecha_sabado", "tecnico_id"))
-    novedades = NovedadZentry.objects.filter(desde__lte=fin, hasta__gte=mes).select_related("tecnico")
+    bajas = dict(NovedadZentry.objects.filter(motivo=NovedadZentry.DESVINCULACION).values_list("tecnico_id", "desde"))
+    altas = dict(NovedadZentry.objects.filter(motivo=NovedadZentry.VINCULACION).values_list("tecnico_id", "desde"))
+    novedades = NovedadZentry.objects.filter(desde__lte=fin, hasta__gte=mes).exclude(
+        motivo__in=NovedadZentry.NOVEDADES_LABORALES,
+    ).select_related("tecnico")
     ausencias = {}
     for n in novedades:
         for dia in dias:
@@ -294,8 +321,18 @@ def calcular_periodo(mes, fin):
     ids = set(qs.values_list("tecnico_id", flat=True))
     ids.update(tecnico_id for tecnico_id, _ in manuales)
     for tecnico in tecnicos.filter(incluir_indicadores=True, pk__in=ids):
+        ultimo_dia = bajas.get(tecnico.pk, fin)
+        primer_dia = altas.get(tecnico.pk, mes)
+        if ultimo_dia < mes or primer_dia > fin:
+            continue
         celdas, real, esperado = [], 0, 0
         for dia in dias:
+            if dia < primer_dia:
+                celdas.append(("Sin vincular", True, dia, None, "", "", ""))
+                continue
+            if dia > ultimo_dia:
+                celdas.append(("Desvinculado", True, dia, None, "", "", ""))
+                continue
             marca = ("Domingo" if dia.weekday() == 6 else "Festivo" if dia in festivos
                      else ausencias.get((tecnico.pk, dia)))
             if marca:

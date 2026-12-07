@@ -14,7 +14,12 @@ class AtencionZentry(models.Model):
 
 
 class NovedadZentry(models.Model):
-    MOTIVOS = [("INCAPACIDAD", "Incapacidad"), ("PERMISO", "Permiso"), ("VACACIONES", "Vacaciones")]
+    DESVINCULACION = "DESVINCULACION"
+    VINCULACION = "VINCULACION"
+    NOVEDADES_LABORALES = (VINCULACION, DESVINCULACION)
+    MOTIVOS = [("INCAPACIDAD", "Incapacidad"), ("PERMISO", "Permiso"),
+               ("VACACIONES", "Vacaciones"), (DESVINCULACION, "Desvinculación laboral"),
+               (VINCULACION, "Vinculación laboral")]
     tecnico = models.ForeignKey("Tecnico", on_delete=models.CASCADE)
     motivo = models.CharField(max_length=15, choices=MOTIVOS)
     desde = models.DateField()

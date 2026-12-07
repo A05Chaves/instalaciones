@@ -11,6 +11,39 @@ from app_instalaciones.models import AtencionZentry, DiaNoLaboralTecnico, Noveda
 
 
 class ZentryTests(TestCase):
+    def test_guarda_varios_festivos_con_el_mismo_nombre(self):
+        self.client.force_login(User.objects.create_superuser("festivos_zentry"))
+        url = reverse("configuracion_horarios_tecnicos")
+        respuesta = self.client.post(url, {
+            "accion": "agregar_festivo", "fecha": ["2026-12-24", "2026-12-26"],
+            "nombre": "Cierre operativo",
+        }, follow=True)
+        self.assertContains(respuesta, "Días no laborables guardados: 2.")
+        self.assertEqual(list(DiaNoLaboralTecnico.objects.filter(
+            nombre="CIERRE OPERATIVO",
+        ).order_by("fecha").values_list("fecha", flat=True)), [date(2026, 12, 24), date(2026, 12, 26)])
+
+    def test_agrega_y_elimina_tecnico_sin_historial(self):
+        self.client.force_login(User.objects.create_superuser("catalogo_zentry"))
+        url = reverse("configuracion_horarios_tecnicos")
+        self.assertEqual(self.client.post(url, {"accion": "agregar_tecnico", "nombre_tecnico": "Técnico Nuevo"}).status_code, 302)
+        tecnico = Tecnico.objects.get(nombre="TÉCNICO NUEVO")
+        Tecnico.objects.create(nombre="DAVID CHAVEZ")
+        Tecnico.objects.create(nombre="DAVID CHAVES", nombre_zentry_v1="DAVID CHAVEZ")
+        self.client.post(url, {"accion": "guardar_equivalencias_zentry",
+                               f"nombre_tecnico_{tecnico.pk}": "Técnico corregido",
+                               f"nombre_zentry_v1_{tecnico.pk}": "NOMBRE EXCEL"})
+        tecnico.refresh_from_db()
+        self.assertEqual(tecnico.nombre, "TÉCNICO CORREGIDO")
+        self.assertEqual(tecnico.nombre_zentry_v1, "NOMBRE EXCEL")
+        datos = {"accion": "guardar_equivalencias_zentry", "eliminar_tecnico": tecnico.pk}
+        novedad = NovedadZentry.objects.create(tecnico=tecnico, motivo="PERMISO", desde=date(2026, 9, 3), hasta=date(2026, 9, 3))
+        self.assertEqual(self.client.post(url, datos).status_code, 302)
+        self.assertTrue(Tecnico.objects.filter(pk=tecnico.pk).exists())
+        novedad.delete()
+        self.assertEqual(self.client.post(url, datos).status_code, 302)
+        self.assertFalse(Tecnico.objects.filter(pk=tecnico.pk).exists())
+
     def test_importa_dos_formatos_y_excluye_dias(self):
         self.client.force_login(User.objects.create_superuser("zentry"))
         tecnico = Tecnico.objects.create(nombre="Técnico Zentry")
@@ -81,3 +114,22 @@ class ZentryTests(TestCase):
         self.assertEqual(libro["Tendencia"]["A2"].value, "09/2026")
         self.assertEqual(len(libro["Cumplimiento"]._charts), 1)
         self.assertEqual(len(libro["Tendencia"]._charts), 1)
+        self.client.post(config, {
+            "accion": "novedad", "tecnico": tecnico.pk, "motivo": "DESVINCULACION",
+            "desde": "2026-09-01",
+        })
+        fila = self.client.get(url).context["filas"][0]
+        self.assertEqual(fila[2:4], ("13:30:00", "7:30:00"))
+        self.assertEqual(fila[1][1][:2], ("Desvinculado", True))
+        importar("v1", ["COD", "FECHA", "TECNICO", "INICIO", "FIN"], [
+            ["POST-BAJA", "2026-10-01", "Operador Excel", "08:00:00", "10:00:00"],
+        ])
+        octubre = self.client.get(url.replace("2026-09", "2026-10"))
+        self.assertEqual(octubre.context["filas"], [])
+        NovedadZentry.objects.filter(tecnico=tecnico, motivo="DESVINCULACION").delete()
+        self.client.post(config, {
+            "accion": "novedad", "tecnico": tecnico.pk, "motivo": "VINCULACION",
+            "desde": "2026-10-01",
+        })
+        self.assertEqual(self.client.get(url).context["filas"], [])
+        self.assertEqual(self.client.get(url.replace("2026-09", "2026-10")).context["filas"][0][2], "2:00:00")

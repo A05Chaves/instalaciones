@@ -3092,6 +3092,9 @@ def configuracion_usuarios(request):
 @login_required(login_url='login')
 @user_passes_test(puede_configurar_horarios, login_url='home')
 def configuracion_horarios_tecnicos(request):
+    from django.db import transaction
+    from django.db.models.deletion import ProtectedError, RestrictedError
+    from django.db.utils import IntegrityError
     from app_instalaciones.models import NovedadZentry
     from app_instalaciones.home_views.zentry import guardar_novedad
     mes_origen = request.GET.get("desde_zentry", "")
@@ -3108,6 +3111,38 @@ def configuracion_horarios_tecnicos(request):
     asegurar_horarios_tecnicos()
     if request.method == "POST":
         accion = request.POST.get("accion")
+        if accion == "agregar_tecnico":
+            from app_instalaciones.home_views.zentry import normalizar
+            nombre = " ".join(request.POST.get("nombre_tecnico", "").split()).upper()
+            if not nombre or len(nombre) > 100:
+                messages.error(request, "Ingresa un nombre de técnico de hasta 100 caracteres.")
+            elif any(normalizar(n) == normalizar(nombre) for n in Tecnico.objects.values_list("nombre", flat=True)):
+                messages.error(request, "Ya existe un técnico con ese nombre.")
+            else:
+                Tecnico.objects.get_or_create(nombre=nombre)
+                messages.success(request, f"Técnico {nombre} agregado.")
+            return volver_configuracion("equivalencias")
+        if accion == "guardar_equivalencias_zentry" and "eliminar_tecnico" in request.POST:
+            try:
+                with transaction.atomic():
+                    pk = int(request.POST["eliminar_tecnico"])
+                    tecnico = get_object_or_404(Tecnico.objects.select_for_update(), pk=pk)
+                    con_historial = any(
+                        relacion.related_model._base_manager.filter(
+                            **{relacion.field.name: tecnico}
+                        ).exists()
+                        for relacion in Tecnico._meta.related_objects
+                        if relacion.one_to_many or relacion.one_to_one
+                    )
+                    if tecnico.usuario_id or con_historial:
+                        messages.error(request, f"No se puede eliminar a {tecnico.nombre}: tiene un usuario vinculado, historial o asignaciones.")
+                    else:
+                        nombre = tecnico.nombre
+                        tecnico.delete()
+                        messages.success(request, f"Técnico {nombre} eliminado.")
+            except (ValueError, ProtectedError, RestrictedError, IntegrityError):
+                messages.error(request, "No se pudo eliminar el técnico. Revisa si tiene registros asociados.")
+            return volver_configuracion("equivalencias")
         if accion in {"novedad", "eliminar_novedad"}:
             guardar_novedad(request, accion)
             return volver_configuracion("novedades")
@@ -3122,47 +3157,79 @@ def configuracion_horarios_tecnicos(request):
                 jornada.save()
             messages.success(request, "Horarios técnicos actualizados.")
         elif accion == "guardar_equivalencias_zentry":
-            from django.db import transaction
             from app_instalaciones.home_views.zentry import normalizar
             campos_alias = ("nombre_zentry_v1", "nombre_zentry_v2")
             with transaction.atomic():
                 tecnicos = list(Tecnico.objects.select_for_update().order_by("pk"))
+                anteriores = {
+                    t.pk: {campo: getattr(t, campo) for campo in ("nombre", *campos_alias)}
+                    for t in tecnicos
+                }
                 nombres = {}
-                for tecnico in tecnicos:
-                    nombres.setdefault(normalizar(tecnico.nombre), set()).add(tecnico.pk)
+                originales = {}
                 errores = []
+                for tecnico in tecnicos:
+                    originales.setdefault(normalizar(tecnico.nombre), set()).add(tecnico.pk)
+                for tecnico in tecnicos:
+                    entrada = request.POST.get(f"nombre_tecnico_{tecnico.pk}", tecnico.nombre)
+                    nombre = tecnico.nombre if entrada == tecnico.nombre else " ".join(entrada.split()).upper()
+                    if not nombre or len(nombre) > 100:
+                        errores.append(f"Ingresa un nombre válido de hasta 100 caracteres para {tecnico.nombre}.")
+                    elif nombre != tecnico.nombre and originales.get(normalizar(nombre), set()) - {tecnico.pk}:
+                        errores.append(f"Ya existe otro técnico con el nombre «{nombre}».")
+                    else:
+                        tecnico.nombre = nombre
+                    nombres.setdefault(normalizar(tecnico.nombre), set()).add(tecnico.pk)
+                if any(len(ids) > 1 for clave, ids in nombres.items() if ids != originales.get(clave)):
+                    errores.append("Los nombres editados no pueden quedar duplicados.")
                 for campo in campos_alias:
                     vistos = {}
+                    for tecnico in tecnicos:
+                        clave = normalizar(anteriores[tecnico.pk][campo])
+                        if clave:
+                            vistos.setdefault(clave, set()).add(tecnico.pk)
+                    nuevos = {}
                     for tecnico in tecnicos:
                         valor = request.POST.get(f"{campo}_{tecnico.pk}", getattr(tecnico, campo)).strip()
                         clave = normalizar(valor)
                         if len(valor) > 150:
                             errores.append(f"El nombre de {tecnico.nombre} excede 150 caracteres.")
-                        elif clave and (clave in vistos or nombres.get(clave, set()) - {tecnico.pk}):
-                            errores.append(f"La equivalencia «{valor}» de {campo[-2:].upper()} coincide con otro técnico.")
                         if clave:
-                            vistos[clave] = tecnico.pk
+                            nuevos.setdefault(clave, set()).add(tecnico.pk)
                         setattr(tecnico, campo, valor)
+                    for clave, ids in nuevos.items():
+                        for pk in ids:
+                            conflicto = (ids | nombres.get(clave, set())) - {pk}
+                            previo = ((vistos[clave] | originales.get(clave, set())) - {pk}
+                                      if pk in vistos.get(clave, set()) else set())
+                            if conflicto - previo:
+                                errores.append(f"La equivalencia «{clave}» de {campo[-2:].upper()} coincide con otro técnico.")
+                                break
                 if errores:
                     for error in errores:
                         messages.error(request, error)
                 else:
-                    Tecnico.objects.bulk_update(tecnicos, campos_alias)
-                    messages.success(request, "Equivalencias de técnicos ZENTRY guardadas.")
+                    Tecnico.objects.bulk_update(tecnicos, ("nombre", *campos_alias))
+                    messages.success(request, "Nombres y equivalencias de técnicos ZENTRY guardados.")
             return volver_configuracion("equivalencias")
         elif accion == "agregar_festivo":
-            fecha = parse_date(request.POST.get("fecha") or "")
-            nombre = (request.POST.get("nombre") or "DÍA NO LABORAL").strip().upper()
-            if fecha:
-                DiaNoLaboralTecnico.objects.update_or_create(
-                    fecha=fecha, defaults={"nombre": nombre}
-                )
-                messages.success(request, "Día no laboral guardado.")
-            else:
-                messages.error(request, "Indique una fecha válida.")
+            nombre = (request.POST.get("nombre") or "").strip().upper()
+            valores = request.POST.getlist("fecha")
+            try:
+                fechas = {parse_date(valor) for valor in valores}
+                if not fechas or None in fechas or not nombre or len(nombre) > 120:
+                    raise ValueError
+                with transaction.atomic():
+                    for fecha in sorted(fechas):
+                        DiaNoLaboralTecnico.objects.update_or_create(fecha=fecha, defaults={"nombre": nombre})
+                messages.success(request, f"Días no laborables guardados: {len(fechas)}.")
+            except ValueError:
+                messages.error(request, "Marca al menos una fecha válida e indica un nombre de hasta 120 caracteres.")
+            return volver_configuracion("festivos")
         elif accion == "eliminar_festivo":
             DiaNoLaboralTecnico.objects.filter(pk=request.POST.get("festivo_id")).delete()
             messages.success(request, "Día no laboral eliminado.")
+            return volver_configuracion("festivos")
         elif accion == "guardar_rotacion":
             fecha_sabado = parse_date(request.POST.get("fecha_sabado") or "")
             tecnico_id = request.POST.get("tecnico")

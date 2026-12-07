@@ -2,14 +2,32 @@
       {% csrf_token %}<input type="hidden" name="accion" value="novedad">
       <label>Técnico<select name="tecnico" class="form-select" required><option value="">Seleccionar</option>{% for t in tecnicos %}<option value="{{ t.pk }}">{{ t.nombre }}</option>{% endfor %}</select></label>
       <label>Motivo<select name="motivo" class="form-select">{% for valor, texto in motivos %}<option value="{{ valor }}">{{ texto }}</option>{% endfor %}</select></label>
-      <label>Desde<input class="form-control" type="date" name="desde" required></label>
-      <label>Hasta<input class="form-control" type="date" name="hasta" required></label>
+      <label><span data-novedad-desde>Desde</span><input class="form-control" type="date" name="desde" required></label>
+      <label data-novedad-hasta>Hasta<input class="form-control" type="date" name="hasta" required></label>
       <button class="btn btn-primary">Guardar novedad</button>
     </form>
     {% for n in novedades %}
     <form method="post" class="d-flex flex-wrap align-items-center gap-2 mb-2">
       {% csrf_token %}<input type="hidden" name="accion" value="eliminar_novedad"><input type="hidden" name="novedad_id" value="{{ n.pk }}">
-      <span>{{ n.tecnico }} · {{ n.get_motivo_display }} · {{ n.desde|date:"d/m/Y" }}–{{ n.hasta|date:"d/m/Y" }}</span>
+      <span>{{ n.tecnico }} · {{ n.get_motivo_display }} · {% if n.motivo == "DESVINCULACION" %}Último día trabajado: {{ n.desde|date:"d/m/Y" }}{% elif n.motivo == "VINCULACION" %}Primer día trabajado: {{ n.desde|date:"d/m/Y" }}{% else %}{{ n.desde|date:"d/m/Y" }}–{{ n.hasta|date:"d/m/Y" }}{% endif %}</span>
       <button class="btn btn-sm btn-outline-danger">Quitar</button>
     </form>
     {% endfor %}
+    <script>
+    (() => {
+      const desde = document.querySelector("[data-novedad-desde]");
+      const form = desde.closest("form");
+      const hasta = form.querySelector("[data-novedad-hasta]");
+      const motivo = form.elements.motivo;
+      function actualizar() {
+        const baja = motivo.value === "DESVINCULACION";
+        const alta = motivo.value === "VINCULACION";
+        desde.textContent = baja ? "Último día trabajado" : alta ? "Primer día trabajado" : "Desde";
+        hasta.hidden = baja || alta;
+        form.elements.hasta.disabled = baja || alta;
+        form.elements.hasta.required = !(baja || alta);
+      }
+      motivo.addEventListener("change", actualizar);
+      actualizar();
+    })();
+    </script>

@@ -18,7 +18,7 @@
 {% if messages %}{% for message in messages %}<div class="alert {% if message.level_tag == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %}">{{ message }}</div>{% endfor %}{% endif %}
 
 <details class="card border-0 shadow-sm mb-3" name="config-horarios" id="novedades-zentry" {% if request.GET.panel == 'novedades' %}open{% endif %}>
-    <summary class="card-header fw-semibold">Novedades por técnico · Incapacidades, vacaciones y permisos</summary>
+    <summary class="card-header fw-semibold">Novedades por técnico</summary>
     <div class="card-body">
         <p>Las fechas se descuentan de las horas hábiles del técnico en ZENTRY. Las atenciones de esos días no se suman al indicador.</p>
         {% include "dashboard/_novedades_zentry.html" %}
@@ -28,21 +28,28 @@
 <details class="card border-0 shadow-sm mb-3" name="config-horarios" id="equivalencias-zentry" {% if request.GET.panel == 'equivalencias' %}open{% endif %}>
     <summary class="card-header fw-semibold">Equivalencias de técnicos ZENTRY</summary>
     <div class="card-body">
+        <form method="post" class="d-flex flex-wrap gap-2 align-items-end mb-3">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="agregar_tecnico">
+            <label>Nombre del técnico<input name="nombre_tecnico" class="form-control" maxlength="100" required></label>
+            <button class="btn btn-outline-primary">Agregar técnico</button>
+        </form>
         <p>Escribe cómo aparece cada técnico en el Excel de cada versión. Si dejas una casilla vacía, se usa el nombre de la base de datos.</p>
         <form method="post">
             {% csrf_token %}<input type="hidden" name="accion" value="guardar_equivalencias_zentry">
             <div class="table-responsive"><table class="table align-middle">
-                <thead><tr><th>Técnico en la base de datos</th><th>Versión 1</th><th>Versión 2</th></tr></thead>
+                <thead><tr><th>Técnico en la base de datos</th><th>Versión 1</th><th>Versión 2</th><th>Acción</th></tr></thead>
                 <tbody>
                     {% for tecnico in tecnicos %}
-                    <tr><th scope="row">{{ tecnico.nombre }}</th>
+                    <tr><th scope="row"><input class="form-control" maxlength="100" name="nombre_tecnico_{{ tecnico.pk }}" value="{{ tecnico.nombre }}" aria-label="Nombre en la base de datos de {{ tecnico.nombre }}" required></th>
                         <td><input class="form-control" maxlength="150" name="nombre_zentry_v1_{{ tecnico.pk }}" value="{{ tecnico.nombre_zentry_v1 }}" aria-label="Nombre en versión 1 de {{ tecnico.nombre }}"></td>
                         <td><input class="form-control" maxlength="150" name="nombre_zentry_v2_{{ tecnico.pk }}" value="{{ tecnico.nombre_zentry_v2 }}" aria-label="Nombre en versión 2 de {{ tecnico.nombre }}"></td>
+                        <td><button name="eliminar_tecnico" value="{{ tecnico.pk }}" class="btn btn-sm btn-outline-danger" formnovalidate aria-label="Eliminar a {{ tecnico.nombre }}" onclick="return confirm('¿Eliminar este técnico de la base? Las equivalencias sin guardar no se aplicarán.')">Eliminar</button></td>
                     </tr>
-                    {% empty %}<tr><td colspan="3">No hay técnicos registrados.</td></tr>{% endfor %}
+                    {% empty %}<tr><td colspan="4">No hay técnicos registrados.</td></tr>{% endfor %}
                 </tbody>
             </table></div>
-            <button class="btn btn-primary">Guardar equivalencias</button>
+            <button class="btn btn-primary">Guardar nombres y equivalencias</button>
         </form>
     </div>
 </details>
@@ -115,14 +122,22 @@
 
 <div class="row g-4">
     <div class="col-12 col-lg-6">
-        <details class="card border-0 shadow-sm" name="config-horarios">
+        <details class="card border-0 shadow-sm" name="config-horarios" {% if request.GET.panel == 'festivos' %}open{% endif %}>
             <summary class="card-header fw-semibold">Días festivos o no laborables</summary>
             <div class="card-body">
                 <form method="post" class="row g-2 mb-3">
                     {% csrf_token %}<input type="hidden" name="accion" value="agregar_festivo">
-                    <div class="col-md-4"><input type="date" name="fecha" class="form-control" required></div>
-                    <div class="col-md-5"><input type="text" name="nombre" class="form-control text-uppercase" placeholder="Nombre del día" required></div>
-                    <div class="col-md-3"><button class="btn btn-warning w-100">Agregar</button></div>
+                    <div class="col-12" id="selector-festivos">
+                        <label class="form-label">Mes del calendario
+                            <input type="month" class="form-control" id="mes-festivos" value="{{ fecha_actual|slice:':7' }}" required>
+                        </label>
+                        <div class="d-grid gap-1 mb-2" style="grid-template-columns:repeat(7,minmax(0,1fr));max-width:24rem;" id="calendario-festivos"></div>
+                        <div id="fechas-festivos"></div>
+                        <p class="small mb-1" id="resumen-festivos" aria-live="polite"></p>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="limpiar-festivos">Limpiar selección</button>
+                    </div>
+                    <div class="col-md-7"><label class="form-label w-100">Nombre para los días seleccionados<input type="text" name="nombre" class="form-control text-uppercase" maxlength="120" required></label></div>
+                    <div class="col-md-5"><button id="guardar-festivos" class="btn btn-warning w-100" disabled>Guardar días seleccionados</button></div>
                 </form>
                 <div class="table-responsive"><table class="table table-sm">
                     <thead><tr><th>Fecha</th><th>Nombre</th><th></th></tr></thead><tbody>
@@ -151,4 +166,72 @@
         </details>
     </div>
 </div>
+<script>
+(() => {
+    const mes = document.getElementById("mes-festivos");
+    const calendario = document.getElementById("calendario-festivos");
+    const campos = document.getElementById("fechas-festivos");
+    const resumen = document.getElementById("resumen-festivos");
+    const guardar = document.getElementById("guardar-festivos");
+    const fechas = new Set();
+    function actualizar() {
+        campos.replaceChildren();
+        const ordenadas = [...fechas].sort();
+        for (const fecha of ordenadas) {
+            const input = document.createElement("input");
+            input.type = "hidden";
+            input.name = "fecha";
+            input.value = fecha;
+            campos.append(input);
+        }
+        resumen.textContent = ordenadas.length
+            ? ordenadas.length + " seleccionados: " + ordenadas.map(f => f.split("-").reverse().join("/")).join(", ")
+            : "Marca los días que quieras guardar. Puedes cambiar de mes sin perder la selección.";
+        guardar.disabled = !ordenadas.length;
+    }
+    function dibujar() {
+        calendario.replaceChildren();
+        if (!/^\d{4}-\d{2}$/.test(mes.value)) return;
+        const [anio, numero] = mes.value.split("-").map(Number);
+        const primero = new Date(mes.value + "-01T12:00:00Z");
+        const inicio = (primero.getUTCDay() + 6) % 7;
+        const ultimo = new Date(primero);
+        ultimo.setUTCFullYear(anio, numero, 0);
+        for (const titulo of ["L", "M", "X", "J", "V", "S", "D"]) {
+            const encabezado = document.createElement("span");
+            encabezado.className = "small text-center fw-semibold";
+            encabezado.textContent = titulo;
+            calendario.append(encabezado);
+        }
+        for (let i = 0; i < inicio; i++) calendario.append(document.createElement("span"));
+        for (let dia = 1; dia <= ultimo.getUTCDate(); dia++) {
+            const fecha = mes.value + "-" + String(dia).padStart(2, "0");
+            const boton = document.createElement("button");
+            boton.type = "button";
+            boton.textContent = dia;
+            boton.setAttribute("aria-label", fecha.split("-").reverse().join("/"));
+            const marcar = () => {
+                const activo = fechas.has(fecha);
+                boton.className = "btn btn-sm px-1 " + (activo ? "btn-primary" : "btn-outline-secondary");
+                boton.setAttribute("aria-pressed", String(activo));
+            };
+            boton.addEventListener("click", () => {
+                if (fechas.has(fecha)) fechas.delete(fecha); else fechas.add(fecha);
+                marcar();
+                actualizar();
+            });
+            marcar();
+            calendario.append(boton);
+        }
+    }
+    mes.addEventListener("change", dibujar);
+    document.getElementById("limpiar-festivos").addEventListener("click", () => {
+        fechas.clear();
+        dibujar();
+        actualizar();
+    });
+    dibujar();
+    actualizar();
+})();
+</script>
 {% endblock %}
