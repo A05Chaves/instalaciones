@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Configurar salidas no conformes{% endblock %}
+{% block content %}
+<a class="btn btn-outline-secondary mb-3" href="{% url 'dashboard_instalaciones' %}?seccion=salidas_no_conformes">Volver</a>
+<h1 class="h3">Matriz de configuración de salidas no conformes</h1>
+<p>Solo aplica a Mantenimientos. Si el ticket ingresó antes de las 8:00 a. m., el plazo empieza a las 8:00 a. m. del mismo día. Deja el plazo o la ventana en blanco para no evaluar esa condición.</p>
+<p>Para asignar otro plazo por desplazamiento o comisión, agrega una regla del mismo tipo de falla y marca las ciudades que compartirán el plazo. La regla específica tiene prioridad sobre la general.</p>
+{% for message in messages %}<div class="alert alert-info">{{ message }}</div>{% endfor %}
+<details id="nueva-regla-snc" class="card mb-3" {% if nueva.errors or origen %}open{% endif %}>
+  <summary class="card-header fw-semibold">{% if origen %}Nuevo plazo por ciudad para {{ origen.get_tipo_falla_display|default:origen.nombre }}{% else %}Agregar ítem a la matriz{% endif %}</summary>
+  <form method="post" class="card-body">{% csrf_token %}
+    {% include "dashboard/_formulario_regla_snc.html" with formulario=nueva only %}
+    <button class="btn btn-primary">Agregar regla</button>
+  </form>
+</details>
+{% for regla, formulario in reglas %}
+<details class="card mb-2" {% if editada == regla %}open{% endif %}>
+  <summary class="card-header fw-semibold">{{ regla.nombre }} · {{ regla.ciudades|join:", "|default:"Todas las ciudades" }}{% if not regla.activa %} · Inactiva{% endif %}{% if regla.plazo_horas %} · {{ regla.plazo_horas }} h{% endif %}</summary>
+  <form method="post" class="card-body">{% csrf_token %}
+    <input type="hidden" name="regla" value="{{ regla.pk }}">
+    {% include "dashboard/_formulario_regla_snc.html" with formulario=formulario only %}
+    <button class="btn btn-primary">Guardar regla</button>
+    {% if regla.tipo_falla %}<a class="btn btn-outline-primary" href="?copiar={{ regla.pk }}#nueva-regla-snc">Agregar plazo para otras ciudades</a>{% endif %}
+  </form>
+</details>
+{% endfor %}
+{% endblock %}

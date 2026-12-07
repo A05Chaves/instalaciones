@@ -3,11 +3,14 @@ from django.contrib import admin
 from django.urls import path
 from app_instalaciones.home_views import smartcheck_views, views, user_views
 from app_instalaciones.home_views import actas
+from app_instalaciones.home_views import salidas
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.views import LogoutView
 
 
 urlpatterns = [
+    path('indicadores/salidas-no-conformes/configuracion/', salidas.configuracion, name='configuracion_salidas_no_conformes'),
+    path('mantenimientos/<int:pk>/salida-no-conforme/', salidas.revisar, name='revisar_salida_no_conforme'),
     path('operacion/actas/', actas.listado, name='actas_entrega'),
     path('operacion/actas/video/nueva/', actas.nueva, name='acta_video_nueva'),
     path('operacion/actas/video/<int:pk>/', actas.detalle, name='acta_video'),

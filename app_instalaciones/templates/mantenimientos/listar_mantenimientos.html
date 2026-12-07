@@ -501,6 +501,11 @@ Mantenimientos - App_Sesur
                             {% else %}
                                 <span class="badge bg-warning text-dark">Pendiente</span>
                             {% endif %}
+                            {% if m.puede_ver_snc %}
+                            <div class="mt-1"><a href="{% url 'revisar_salida_no_conforme' m.pk %}" class="{% if m.estado_snc == 'Confirmada' %}badge bg-danger{% elif m.estado_snc == 'Por verificar' %}badge bg-warning text-dark{% else %}small{% endif %}">
+                                {% if m.estado_snc == 'Confirmada' %}Salida no conforme{% else %}{{ m.estado_snc|default:"Revisar conformidad" }}{% endif %}
+                            </a></div>
+                            {% endif %}
                             </span>
                             {% if request.user.is_superuser %}
                             <select class="edit-mode form-select form-select-sm d-none"

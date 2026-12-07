@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block titulo %}Salidas no conformes{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+  <div><a href="{% url 'dashboard_instalaciones' %}">Volver a Indicadores operativos</a><h1 class="h3 mt-2">Salidas no conformes</h1></div>
+  {% if puede_configurar %}<div><a class="btn btn-outline-primary" href="{% url 'configuracion_salidas_no_conformes' %}">Configurar salidas no conformes</a></div>{% endif %}
+</div>
+<p>Servicios de Mantenimientos ingresados en el periodo. Una orden se cuenta una sola vez, aunque tenga varios motivos. No se incluyen servicios anulados ni cancelados.</p>
+<form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+  <input type="hidden" name="seccion" value="salidas_no_conformes">
+  {% if estado_filtro %}<input type="hidden" name="estado_snc" value="{{ estado_filtro }}">{% endif %}
+  <label>Desde<input type="date" class="form-control" name="desde_snc" value="{{ desde|date:'Y-m-d' }}" required></label>
+  <label>Hasta<input type="date" class="form-control" name="hasta_snc" value="{{ hasta|date:'Y-m-d' }}" required></label>
+  <details class="border rounded p-2">
+    <summary>Ciudades{% if ciudades %} ({{ ciudades|length }}){% endif %}</summary>
+    <fieldset class="mt-2 overflow-auto" style="max-height: 10rem;">
+      <legend class="visually-hidden">Ciudades del indicador</legend>
+      {% for ciudad in opciones_ciudad %}
+      <label class="d-flex align-items-center gap-2">
+        <input type="checkbox" class="form-check-input mt-0" name="ciudad_snc" value="{{ ciudad }}" {% if ciudad in ciudades %}checked{% endif %}>
+        {{ ciudad }}
+      </label>
+      {% empty %}<small>No hay ciudades registradas.</small>{% endfor %}
+    </fieldset>
+    <small class="text-muted">Sin selección, se incluyen todas.</small>
+  </details>
+  <button class="btn btn-primary">Aplicar filtros</button>
+</form>
+<div class="row g-2 mb-3">
+  <div class="col"><div class="card p-2">Servicios del periodo<strong>{{ total }}</strong></div></div>
+  {% for estado, cantidad, filtros_tarjeta in tarjetas %}
+  <div class="col">
+    <a class="btn {% if estado == estado_filtro %}btn-primary{% else %}btn-outline-primary{% endif %} w-100 h-100 text-start" href="?{{ filtros_tarjeta }}"{% if estado == estado_filtro %} aria-current="true"{% endif %}>
+      {{ estado }}<strong class="d-block">{{ cantidad }}</strong>
+    </a>
+  </div>
+  {% endfor %}
+  <div class="col"><div class="card p-2">% no conformes<strong>{% if porcentaje is not None %}{{ porcentaje|floatformat:2 }} %{% else %}Sin datos{% endif %}</strong></div></div>
+</div>
+<p class="small text-muted">% no conformes = casos confirmados ÷ servicios del periodo × 100. Se calcula con las fechas y ciudades seleccionadas, sin incluir servicios anulados ni cancelados.</p>
+{% if estado_filtro %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+  <span>Mostrando: <strong>{{ estado_filtro }}</strong></span>
+  <a class="btn btn-sm btn-outline-secondary" href="?{{ filtros_sin_estado }}">Ver todos los casos</a>
+</div>
+{% endif %}
+<div class="table-responsive"><table class="table align-middle">
+  <thead><tr><th>Ticket</th><th>Cliente</th><th>Tipo de falla</th><th>Estado</th><th>Motivos</th><th>Acción</th></tr></thead>
+  <tbody>{% for m, estado, motivos in pagina %}
+    <tr><td>{{ m.numero_ticket|default:m.pk }}</td><td>{{ m.cliente }}</td><td>{{ m.get_tipo_falla_display }}</td><td>{{ estado }}</td><td>{{ motivos|join:"; " }}</td><td><a href="{% url 'revisar_salida_no_conforme' m.pk %}">Ver caso</a></td></tr>
+  {% empty %}<tr><td colspan="6">No hay casos en el periodo seleccionado.</td></tr>{% endfor %}</tbody>
+</table></div>
+<div class="d-flex gap-2">
+  {% if pagina.has_previous %}<a href="?{{ filtros_snc }}&amp;pagina_snc={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+  <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+  {% if pagina.has_next %}<a href="?{{ filtros_snc }}&amp;pagina_snc={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
+</div>
+{% endblock %}

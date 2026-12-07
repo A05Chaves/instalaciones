@@ -1,0 +1,35 @@
+{% for error in formulario.non_field_errors %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endfor %}
+<div class="row g-3 mb-3">
+    {% for campo in formulario %}
+    {% if campo.name == "ciudades" %}
+    <fieldset class="col-12">
+        <legend class="fs-6 fw-semibold mb-1">{{ campo.label }}</legend>
+        <div class="d-flex flex-wrap gap-3 border rounded p-2">
+            {% for opcion in campo %}
+            <label class="d-inline-flex align-items-center gap-2 mb-0" for="{{ opcion.id_for_label }}">
+                {{ opcion.tag }}<span>{{ opcion.choice_label }}</span>
+            </label>
+            {% empty %}
+            <span class="text-muted">No hay ciudades registradas.</span>
+            {% endfor %}
+        </div>
+        <div class="form-text">{{ campo.help_text }}</div>
+        {% for error in campo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </fieldset>
+    {% elif campo.name == "activa" %}
+    <div class="col-12">
+        <label class="d-inline-flex align-items-center gap-2">{{ campo }} {{ campo.label }}</label>
+        {% for error in campo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+    {% else %}
+    <div class="{% if campo.name == 'criterio' %}col-12{% else %}col-12 col-md-6{% endif %}">
+        <label for="{{ campo.id_for_label }}" class="form-label fw-semibold">{{ campo.label }}</label>
+        {{ campo }}
+        {% if campo.help_text %}<div class="form-text">{{ campo.help_text }}</div>{% endif %}
+        {% for error in campo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+    {% endif %}
+    {% endfor %}
+</div>

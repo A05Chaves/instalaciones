@@ -939,6 +939,13 @@ def listar_mantenimientos(request):
     total_mantenimientos = mantenimientos.count()
     paginador = Paginator(mantenimientos, 10)
     pagina_mantenimientos = paginador.get_page(request.GET.get("pagina"))
+    if puede_gestionar_mantenimientos(request.user) or es_auditor(request.user):
+        from app_instalaciones.home_views.salidas import evaluar
+        from app_instalaciones.models import ReglaSalidaNoConforme
+        reglas_snc = list(ReglaSalidaNoConforme.objects.filter(activa=True))
+        for servicio in pagina_mantenimientos:
+            servicio.estado_snc, _ = evaluar(servicio, reglas_snc)
+            servicio.puede_ver_snc = True
     parametros_paginacion = request.GET.copy()
     parametros_paginacion.pop("pagina", None)
 
@@ -2419,7 +2426,7 @@ def service_worker_tecnico(request):
 @user_passes_test(puede_ver_dashboard)
 def dashboard_instalaciones(request):
     seccion = (request.GET.get("seccion") or "instalaciones").strip().lower()
-    secciones_validas = {"instalaciones", "mantenimientos", "almacen", "facturacion"}
+    secciones_validas = {"instalaciones", "mantenimientos", "almacen", "facturacion", "salidas_no_conformes"}
     if seccion not in secciones_validas:
         seccion = "instalaciones"
     if pertenece_grupo(request.user, "Facturacion") and not (
@@ -2429,6 +2436,12 @@ def dashboard_instalaciones(request):
     ):
         if seccion not in {"almacen", "facturacion"}:
             seccion = "almacen"
+    if seccion == "salidas_no_conformes":
+        from django.core.exceptions import PermissionDenied
+        from app_instalaciones.home_views.salidas import indicador
+        if not (puede_gestionar_mantenimientos(request.user) or es_auditor(request.user)):
+            raise PermissionDenied
+        return indicador(request)
     if seccion == "mantenimientos" and request.GET.get("fuente") == "zentry":
         from django.core.exceptions import PermissionDenied
         from app_instalaciones.home_views.zentry import tablero

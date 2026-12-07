@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block titulo %}Revisar salida no conforme{% endblock %}
+{% block content %}
+<a href="{% url 'listar_mantenimientos' %}" class="btn btn-outline-secondary mb-3">Volver a Mantenimientos</a>
+<a href="{% url 'dashboard_instalaciones' %}?seccion=salidas_no_conformes" class="btn btn-outline-secondary mb-3">Ver indicador</a>
+<h1 class="h3">Revisión de conformidad · {{ m.numero_ticket|default:m.pk }}</h1>
+<p>{{ m.cliente }} · {{ m.get_tipo_falla_display }} · {{ estado|default:"Sin marca" }}</p>
+<section class="card card-body mb-3" aria-labelledby="observacion-ticket">
+  <h2 class="h6" id="observacion-ticket">Observación del ticket</h2>
+  <div class="text-break">{{ m.observacion|default:"Este ticket no tiene observación registrada."|linebreaksbr }}</div>
+</section>
+{% for message in messages %}<div class="alert alert-info">{{ message }}</div>{% endfor %}
+{% if motivos %}<ul>{% for motivo in motivos %}<li>{{ motivo }}</li>{% endfor %}</ul>{% endif %}
+{% if m.decision_snc %}
+<p><strong>Decisión registrada:</strong> {{ m.decision_snc.regla }} · {{ m.decision_snc.nota }} · {{ m.decision_snc.usuario|default:"—" }} · {{ m.decision_snc.fecha|date:"d/m/Y H:i" }}</p>
+{% endif %}
+{% if editar and reglas %}
+<form method="post" class="card card-body" style="max-width: 50rem;">
+  {% csrf_token %}
+  <label class="mb-2">Criterio<select name="regla" class="form-select" required>
+    <option value="">Selecciona una regla</option>
+    {% for regla in reglas %}<option value="{{ regla.pk }}">{{ regla.nombre }}</option>{% endfor %}
+  </select></label>
+  <label class="mb-2">Decisión<select name="estado" class="form-select" required>
+    <option value="">Selecciona una decisión</option><option value="CONFIRMADA">Confirmar salida no conforme</option><option value="DESCARTADA">Descartar salida no conforme</option>
+  </select></label>
+  <label class="mb-2">Nota o evidencia<textarea name="nota" class="form-control" maxlength="2000" required></textarea></label>
+  <button class="btn btn-primary align-self-start">Guardar decisión</button>
+</form>
+{% endif %}
+{% endblock %}
