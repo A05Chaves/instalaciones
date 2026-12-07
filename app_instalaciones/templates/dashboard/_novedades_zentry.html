@@ -6,12 +6,22 @@
       <label data-novedad-hasta>Hasta<input class="form-control" type="date" name="hasta" required></label>
       <button class="btn btn-primary">Guardar novedad</button>
     </form>
-    {% for n in novedades %}
+    {% regroup novedades by desde|date:"F Y" as novedades_por_mes %}
+    {% for grupo in novedades_por_mes %}
+    <details class="border rounded p-2 mb-2">
+      <summary class="fw-semibold">{{ grupo.grouper|capfirst }} ({{ grupo.list|length }})</summary>
+      <div class="mt-2">
+      {% for n in grupo.list %}
     <form method="post" class="d-flex flex-wrap align-items-center gap-2 mb-2">
       {% csrf_token %}<input type="hidden" name="accion" value="eliminar_novedad"><input type="hidden" name="novedad_id" value="{{ n.pk }}">
       <span>{{ n.tecnico }} · {{ n.get_motivo_display }} · {% if n.motivo == "DESVINCULACION" %}Último día trabajado: {{ n.desde|date:"d/m/Y" }}{% elif n.motivo == "VINCULACION" %}Primer día trabajado: {{ n.desde|date:"d/m/Y" }}{% else %}{{ n.desde|date:"d/m/Y" }}–{{ n.hasta|date:"d/m/Y" }}{% endif %}</span>
       <button class="btn btn-sm btn-outline-danger">Quitar</button>
     </form>
+      {% endfor %}
+      </div>
+    </details>
+    {% empty %}
+    <p class="small text-muted mb-0">No hay novedades registradas.</p>
     {% endfor %}
     <script>
     (() => {

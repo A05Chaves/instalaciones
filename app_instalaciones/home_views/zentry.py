@@ -448,11 +448,14 @@ def tablero(request, puede_editar, puede_configurar):
         barras.append(("Promedio del equipo", promedio, True))
     tendencia = [(dia.day, sum(valores) / len(valores), 45 + (dia.day - 1) * 30,
                   "", dia.strftime("%d/%m/%Y")) for dia, valores in sorted(porcentajes_diarios.items())]
+    resumen_mensual = []
+    exportar = request.GET.get("exportar") == "1"
     if tendencia_mensual:
         tendencia = []
+    if tendencia_mensual or not exportar:
         ultimo_mes = min(mes, hoy.replace(day=1))
         indice_final = ultimo_mes.year * 12 + ultimo_mes.month - 1
-        for pos, indice in enumerate(range(indice_final - 11, indice_final + 1)):
+        for pos, indice in enumerate(range(max(12, indice_final - 11), indice_final + 1)):
             anio, mes_cero = divmod(indice, 12)
             periodo = date(anio, mes_cero + 1, 1)
             cierre = min((periodo.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1), hoy)
@@ -463,12 +466,17 @@ def tablero(request, puede_editar, puede_configurar):
             if not porcentajes_mes:
                 continue
             mejor_mes = max(round(p, 2) for p in porcentajes_mes)
+            menor_mes = min(round(p, 2) for p in porcentajes_mes)
             destacados = ", ".join(t.nombre for t, _, _, _, p in filas_mes
                                    if p is not None and round(p, 2) == mejor_mes)
+            menor_rendimiento = ", ".join(t.nombre for t, _, _, _, p in filas_mes
+                                          if p is not None and round(p, 2) == menor_mes)
+            promedio_mes = sum(porcentajes_mes) / len(porcentajes_mes)
             etiqueta = periodo.strftime("%m/%Y")
-            tendencia.append((etiqueta, sum(porcentajes_mes) / len(porcentajes_mes),
-                              74 + pos * 75, destacados, etiqueta))
-    if request.GET.get("exportar") == "1":
+            resumen_mensual.append((periodo, promedio_mes, destacados, mejor_mes, menor_rendimiento, menor_mes))
+            if tendencia_mensual:
+                tendencia.append((etiqueta, promedio_mes, 74 + pos * 75, destacados, etiqueta))
+    if exportar:
         return exportar_zentry(mes, dias, filas, barras, tendencia, tendencia_mensual, horas_base)
     escala_tendencia = max([100, *(porcentaje for _, porcentaje, _, _, _ in tendencia)])
     puntos_tendencia = [
@@ -487,6 +495,7 @@ def tablero(request, puede_editar, puede_configurar):
         "tecnicos_menor_resultado": tecnicos_menor_resultado,
         "puntos_tendencia": puntos_tendencia, "linea_tendencia": linea_tendencia,
         "tendencia_mensual": tendencia_mensual,
+        "resumen_mensual": resumen_mensual[::-1],
         "y_meta_tendencia": f"{150 - 120 * 100 / escala_tendencia:.2f}",
         "escala_cumplimiento": max([100, *porcentajes]),
         "tecnicos": tecnicos, "motivos": NovedadZentry.MOTIVOS, "novedades": novedades,
