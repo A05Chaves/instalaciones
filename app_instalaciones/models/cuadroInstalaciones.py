@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.db import models
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -44,6 +46,8 @@ class JornadaLaboralTecnico(models.Model):
     TIPOS = [("BASE", "Horario base"), ("DISPONIBLE", "Técnico disponible")]
 
     tipo = models.CharField(max_length=15, choices=TIPOS, default="BASE")
+    vigente_desde = models.DateField(default=date.min)
+    vigente_hasta = models.DateField(null=True, blank=True)
     dia_semana = models.PositiveSmallIntegerField(choices=DIAS)
     entrada_1 = models.TimeField(null=True, blank=True)
     salida_1 = models.TimeField(null=True, blank=True)
@@ -53,7 +57,7 @@ class JornadaLaboralTecnico(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(
-            fields=["tipo", "dia_semana"], name="jornada_tecnica_tipo_dia_unica"
+            fields=["tipo", "dia_semana", "vigente_desde"], name="jornada_tecnica_vigencia_unica"
         )]
         ordering = ["tipo", "dia_semana"]
 

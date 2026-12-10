@@ -27,6 +27,7 @@ from django.utils.dateparse import parse_date, parse_datetime, parse_time
 from django.views.decorators.http import require_POST
 from django.views.decorators.cache import never_cache
 from openpyxl import Workbook
+from app_instalaciones.utils.vigencia_jornadas import cargar_jornadas, jornada_en_fecha, siguiente_jornada
 from openpyxl.chart import BarChart, Reference
 from app_instalaciones.utils.graficas_excel import etiquetas_valor
 from openpyxl.styles import Font, PatternFill
@@ -609,7 +610,7 @@ HORARIOS_TECNICOS_PREDETERMINADOS = {
 def asegurar_horarios_tecnicos():
     for (tipo, dia), horas in HORARIOS_TECNICOS_PREDETERMINADOS.items():
         JornadaLaboralTecnico.objects.get_or_create(
-            tipo=tipo, dia_semana=dia,
+            tipo=tipo, dia_semana=dia, vigente_desde=date.min,
             defaults={
                 "entrada_1": horas[0], "salida_1": horas[1],
                 "entrada_2": horas[2], "salida_2": horas[3], "activo": True,
@@ -630,7 +631,7 @@ def indicadores_ocupacion_tecnicos(fecha_desde=None, fecha_hasta=None):
         fecha_hasta = hoy
     if fecha_desde > fecha_hasta:
         fecha_desde, fecha_hasta = fecha_hasta, fecha_desde
-    jornadas = {(j.tipo, j.dia_semana): j for j in JornadaLaboralTecnico.objects.filter(activo=True)}
+    jornadas = cargar_jornadas(fecha_hasta)
     festivos = set(DiaNoLaboralTecnico.objects.filter(
         fecha__range=(fecha_desde, fecha_hasta)
     ).values_list("fecha", flat=True))
@@ -656,8 +657,8 @@ def indicadores_ocupacion_tecnicos(fecha_desde=None, fecha_hasta=None):
             tipo = "DISPONIBLE" if (
                 rotacion_dia and rotacion_dia.tecnico_id == tecnico.id
             ) else "BASE"
-            jornada = jornadas.get((tipo, fecha.weekday()))
-            if jornada:
+            jornada = jornada_en_fecha(jornadas, tipo, fecha.weekday(), fecha)
+            if jornada and jornada.activo:
                 total += jornada.horas_dia
             fecha += timedelta(days=1)
         horas_esperadas[tecnico.id] = round(total, 2)
@@ -3104,8 +3105,13 @@ def configuracion_horarios_tecnicos(request):
         mes_origen = ""
     ruta_configuracion = reverse("configuracion_horarios_tecnicos")
     origen = f"desde_zentry={mes_origen}" if mes_origen else ""
-    def volver_configuracion(panel=""):
-        params = "&".join(filter(None, (origen, f"panel={panel}" if panel else "")))
+    try:
+        vigencia = parse_date(request.GET.get("vigencia", "")) or timezone.localdate()
+    except ValueError:
+        vigencia = timezone.localdate()
+    def volver_configuracion(panel="", fecha_vigencia=None):
+        params = "&".join(filter(None, (origen, f"panel={panel}" if panel else "",
+                                       f"vigencia={fecha_vigencia.isoformat()}" if fecha_vigencia else "")))
         return redirect(ruta_configuracion + ("?" + params if params else ""))
 
     asegurar_horarios_tecnicos()
@@ -3147,15 +3153,34 @@ def configuracion_horarios_tecnicos(request):
             guardar_novedad(request, accion)
             return volver_configuracion("novedades")
         if accion == "guardar_horarios":
-            for jornada in JornadaLaboralTecnico.objects.all():
-                prefijo = f"{jornada.tipo}_{jornada.dia_semana}"
-                jornada.entrada_1 = parse_time(request.POST.get(f"{prefijo}_entrada_1") or "")
-                jornada.salida_1 = parse_time(request.POST.get(f"{prefijo}_salida_1") or "")
-                jornada.entrada_2 = parse_time(request.POST.get(f"{prefijo}_entrada_2") or "")
-                jornada.salida_2 = parse_time(request.POST.get(f"{prefijo}_salida_2") or "")
-                jornada.activo = request.POST.get(f"{prefijo}_activo") == "1"
-                jornada.save()
-            messages.success(request, "Horarios técnicos actualizados.")
+            try:
+                fecha_vigencia = parse_date(request.POST.get("vigente_desde", ""))
+                fin_texto = request.POST.get("vigente_hasta", "")
+                fin_vigencia = parse_date(fin_texto) if fin_texto else None
+                if (not fecha_vigencia or fecha_vigencia <= date.min
+                        or (fin_texto and (not fin_vigencia or fin_vigencia < fecha_vigencia))):
+                    raise ValueError
+                filas = []
+                for tipo, dia in HORARIOS_TECNICOS_PREDETERMINADOS:
+                    prefijo = f"{tipo}_{dia}"
+                    datos = {}
+                    for campo in ("entrada_1", "salida_1", "entrada_2", "salida_2"):
+                        valor = request.POST.get(f"{prefijo}_{campo}", "")
+                        datos[campo] = parse_time(valor) if valor else None
+                        if valor and datos[campo] is None:
+                            raise ValueError
+                    filas.append((tipo, dia, dict(datos, activo=request.POST.get(f"{prefijo}_activo") == "1")))
+                with transaction.atomic():
+                    for tipo, dia, datos in filas:
+                        JornadaLaboralTecnico.objects.update_or_create(
+                            tipo=tipo, dia_semana=dia, vigente_desde=fecha_vigencia,
+                            defaults=dict(datos, vigente_hasta=fin_vigencia),
+                        )
+                messages.success(request, "Jornada guardada desde la fecha indicada.")
+                return volver_configuracion("jornada", fecha_vigencia)
+            except ValueError:
+                messages.error(request, "Revisa las horas y el rango de vigencia: la fecha final no puede ser anterior a la inicial.")
+                return volver_configuracion("jornada", vigencia)
         elif accion == "guardar_equivalencias_zentry":
             from app_instalaciones.home_views.zentry import normalizar
             campos_alias = ("nombre_zentry_v1", "nombre_zentry_v2")
@@ -3258,9 +3283,17 @@ def configuracion_horarios_tecnicos(request):
             messages.success(request, "Técnicos de los indicadores actualizados.")
         return volver_configuracion()
 
+    jornadas_vigentes = cargar_jornadas(vigencia)
     return render(request, "configuracion_horarios_tecnicos.html", {
-        "jornadas_base": JornadaLaboralTecnico.objects.filter(tipo="BASE"),
-        "jornadas_disponible": JornadaLaboralTecnico.objects.filter(tipo="DISPONIBLE"),
+        "jornadas_base": [siguiente_jornada(jornadas_vigentes, tipo, dia, vigencia)
+                          for tipo, dia in HORARIOS_TECNICOS_PREDETERMINADOS if tipo == "BASE"],
+        "jornadas_disponible": [siguiente_jornada(jornadas_vigentes, tipo, dia, vigencia)
+                                for tipo, dia in HORARIOS_TECNICOS_PREDETERMINADOS if tipo == "DISPONIBLE"],
+        "vigencia_consulta": vigencia,
+        "fin_vigencia_consulta": JornadaLaboralTecnico.objects.filter(vigente_desde=vigencia)
+                                  .values_list("vigente_hasta", flat=True).first(),
+        "vigencias_jornada": JornadaLaboralTecnico.objects.exclude(vigente_desde=date.min)
+                             .order_by("-vigente_desde").values_list("vigente_desde", flat=True).distinct(),
         "festivos": DiaNoLaboralTecnico.objects.all()[:30],
         "rotaciones": RotacionTecnicoDisponible.objects.select_related("tecnico")[:24],
         "tecnicos": Tecnico.objects.all().order_by("nombre"),

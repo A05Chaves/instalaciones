@@ -17,6 +17,7 @@ from openpyxl.chart.series import DataPoint
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils.exceptions import InvalidFileException
 from app_instalaciones.utils.graficas_excel import etiquetas_valor
+from app_instalaciones.utils.vigencia_jornadas import cargar_jornadas, jornada_en_fecha
 
 from app_instalaciones.models import (
     AtencionZentry, DiaNoLaboralTecnico, JornadaLaboralTecnico,
@@ -285,7 +286,7 @@ def calcular_periodo(mes, fin):
     hasta_dt = timezone.make_aware(datetime.combine(fin + timedelta(days=1), time.min))
     qs = AtencionZentry.objects.filter(inicio__lt=hasta_dt, fin__gte=desde_dt)
     festivos = set(DiaNoLaboralTecnico.objects.filter(fecha__range=(mes, fin)).values_list("fecha", flat=True))
-    horarios = {(j.tipo, j.dia_semana): j.horas_dia if j.activo else 0 for j in JornadaLaboralTecnico.objects.all()}
+    horarios = cargar_jornadas(fin)
     rotaciones = dict(RotacionTecnicoDisponible.objects.filter(fecha_sabado__range=(mes, fin)).values_list("fecha_sabado", "tecnico_id"))
     bajas = dict(NovedadZentry.objects.filter(motivo=NovedadZentry.DESVINCULACION).values_list("tecnico_id", "desde"))
     altas = dict(NovedadZentry.objects.filter(motivo=NovedadZentry.VINCULACION).values_list("tecnico_id", "desde"))
@@ -313,9 +314,11 @@ def calcular_periodo(mes, fin):
     ).select_related("actualizado_por")}
     filas, porcentajes = [], []
     porcentajes_diarios = {}
-    base = {0: 7.5, 1: 7.5, 2: 7.5, 3: 7.5, 4: 8, 5: 4}
+    def horas_programadas(tipo, dia):
+        jornada = jornada_en_fecha(horarios, tipo, dia.weekday(), dia)
+        return (jornada.horas_dia if jornada.activo else 0) if jornada else None
     horas_base = sum(
-        horarios.get(("BASE", dia.weekday()), base[dia.weekday()]) * 3600
+        (horas_programadas("BASE", dia) or 0) * 3600
         for dia in dias if dia.weekday() != 6 and dia not in festivos
     )
     ids = set(qs.values_list("tecnico_id", flat=True))
@@ -339,7 +342,11 @@ def calcular_periodo(mes, fin):
                 celdas.append((marca, True, dia, None, "", "", ""))
                 continue
             tipo = "DISPONIBLE" if rotaciones.get(dia) == tecnico.pk else "BASE"
-            meta_diaria = round(horarios.get((tipo, dia.weekday()), base[dia.weekday()]) * 3600)
+            horas_dia = horas_programadas(tipo, dia)
+            if horas_dia is None:
+                celdas.append(("Sin jornada vigente", True, dia, None, "", "", ""))
+                continue
+            meta_diaria = round(horas_dia * 3600)
             esperado += meta_diaria
             segundos = efectivos.get((tecnico.pk, dia), 0)
             manual = manuales.get((tecnico.pk, dia))

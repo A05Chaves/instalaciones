@@ -11,6 +11,22 @@ from app_instalaciones.models import AtencionZentry, DiaNoLaboralTecnico, Noveda
 
 
 class ZentryTests(TestCase):
+    def test_jornada_cambia_desde_su_vigencia(self):
+        from app_instalaciones.home_views.zentry import calcular_periodo
+
+        self.client.force_login(User.objects.create_superuser("vigencia_zentry"))
+        url = reverse("configuracion_horarios_tecnicos")
+        self.assertEqual(self.client.post(url, {
+            "accion": "guardar_horarios", "vigente_desde": "2026-09-02",
+            "vigente_hasta": "2026-09-02",
+            "BASE_2_entrada_1": "08:00", "BASE_2_salida_1": "12:00", "BASE_2_activo": "1",
+        }).status_code, 302)
+        antes = calcular_periodo(date(2026, 9, 1), date(2026, 9, 1))
+        mixto = calcular_periodo(date(2026, 9, 1), date(2026, 9, 2))
+        self.assertEqual(antes[3], 7.5 * 3600)
+        self.assertEqual(mixto[3], 11.5 * 3600)
+        self.assertEqual(calcular_periodo(date(2026, 9, 3), date(2026, 9, 3))[3], 0)
+
     def test_guarda_varios_festivos_con_el_mismo_nombre(self):
         self.client.force_login(User.objects.create_superuser("festivos_zentry"))
         url = reverse("configuracion_horarios_tecnicos")
