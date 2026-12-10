@@ -11,6 +11,19 @@ from app_instalaciones.models import AtencionZentry, DiaNoLaboralTecnico, Noveda
 
 
 class ZentryTests(TestCase):
+    def test_guarda_ajustes_en_lote_sin_guardados_parciales(self):
+        from app_instalaciones.models import TiempoManualZentry
+
+        self.client.force_login(User.objects.create_superuser("lote_zentry"))
+        tecnico = Tecnico.objects.create(nombre="Técnico del lote")
+        url = reverse("dashboard_instalaciones") + "?seccion=mantenimientos&fuente=zentry&mes_zentry=2026-09"
+        datos = {"accion": "tiempo_manual_lote", "fecha": ["2026-09-01", "2026-09-02"],
+                 "tecnico": [tecnico.pk, tecnico.pk], "tiempo": ["1:00", "2:30"]}
+        self.client.post(url, dict(datos, nota=["Orden física", ""]))
+        self.assertFalse(TiempoManualZentry.objects.exists())
+        self.client.post(url, dict(datos, nota=["Orden física", "Visita sin celular"]))
+        self.assertEqual(TiempoManualZentry.objects.count(), 2)
+
     def test_jornada_cambia_desde_su_vigencia(self):
         from app_instalaciones.home_views.zentry import calcular_periodo
 

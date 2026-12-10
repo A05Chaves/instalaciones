@@ -252,12 +252,21 @@ def guardar_novedad(request, accion):
         messages.error(request, "No se pudo guardar o eliminar la novedad. Revisa el técnico, el motivo y las fechas.")
 
 
-def guardar_tiempo_manual(request, mes, fin):
-    try:
-        dia = parse_date(request.POST.get("fecha", ""))
-        tecnico = Tecnico.objects.get(pk=request.POST.get("tecnico"), incluir_indicadores=True)
-        nota = request.POST.get("nota", "").strip()
-        coincidencia = re.fullmatch(r"(\d{1,2}):([0-5]\d)(?::([0-5]\d))?", request.POST.get("tiempo", "").strip())
+def guardar_tiempo_manual(request, mes, fin, lote=False):
+    campos = ("fecha", "tecnico", "nota", "tiempo")
+    columnas = [request.POST.getlist(c) for c in campos]
+    if not lote:
+        columnas = [[request.POST.get(c, "")] for c in campos]
+    if not 1 <= len(columnas[0]) <= 100 or any(len(c) != len(columnas[0]) for c in columnas):
+        messages.error(request, "Selecciona entre 1 y 100 ajustes completos.")
+        return
+    ajustes = {}
+    for indice, (fecha, tecnico_id, nota, tiempo) in enumerate(zip(*columnas), 1):
+      try:
+        dia = parse_date(fecha)
+        tecnico = Tecnico.objects.get(pk=tecnico_id, incluir_indicadores=True)
+        nota = nota.strip()
+        coincidencia = re.fullmatch(r"(\d{1,2}):([0-5]\d)(?::([0-5]\d))?", tiempo.strip())
         if (not dia or not mes <= dia <= fin or dia.weekday() == 6 or not coincidencia
                 or not nota or len(nota) > 1000
                 or DiaNoLaboralTecnico.objects.filter(fecha=dia).exists()
@@ -269,15 +278,17 @@ def guardar_tiempo_manual(request, mes, fin):
             raise ValueError
         h, m, s = coincidencia.groups()
         segundos = int(h) * 3600 + int(m) * 60 + int(s or 0)
-        if segundos > 86400:
+        clave = (tecnico.pk, dia)
+        if segundos > 86400 or clave in ajustes:
             raise ValueError
-        TiempoManualZentry.objects.update_or_create(
-            tecnico=tecnico, fecha=dia,
-            defaults={"segundos": segundos, "nota": nota, "actualizado_por": request.user},
-        )
-        messages.success(request, "Tiempo manual y nota guardados.")
-    except (ValueError, TypeError, Tecnico.DoesNotExist):
-        messages.error(request, "Selecciona un día hábil del mes, escribe un tiempo de 0:00 a 24:00 y agrega una nota.")
+        ajustes[clave] = {"segundos": segundos, "nota": nota, "actualizado_por": request.user}
+      except (ValueError, TypeError, Tecnico.DoesNotExist):
+        messages.error(request, f"Ajuste {indice}: selecciona un día hábil del mes, sin repetir celda, escribe un tiempo de 0:00 a 24:00 y agrega una nota. No se guardaron cambios.")
+        return
+    with transaction.atomic():
+        for (tecnico_id, dia), datos in ajustes.items():
+            TiempoManualZentry.objects.update_or_create(tecnico_id=tecnico_id, fecha=dia, defaults=datos)
+    messages.success(request, f"Ajustes de tiempo manual guardados: {len(ajustes)}.")
 
 
 def calcular_periodo(mes, fin):
@@ -428,8 +439,8 @@ def tablero(request, puede_editar, puede_configurar):
                         messages.warning(request, error)
                     if registros:
                         mes = timezone.localtime(max(r.inicio for r in registros)).date().replace(day=1)
-        elif accion == "tiempo_manual" and puede_editar:
-            guardar_tiempo_manual(request, mes, fin)
+        elif accion in {"tiempo_manual", "tiempo_manual_lote"} and puede_editar:
+            guardar_tiempo_manual(request, mes, fin, lote=accion == "tiempo_manual_lote")
         elif accion in {"novedad", "eliminar_novedad"} and puede_configurar:
             guardar_novedad(request, accion)
         else:

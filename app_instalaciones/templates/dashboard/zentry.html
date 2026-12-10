@@ -131,6 +131,17 @@
     </form>
   </details>
   {% endif %}
+  {% if puede_editar %}
+  <details id="ajustes-en-lote" class="border rounded p-2 mb-3">
+    <summary class="fw-semibold">Editar varias celdas <span id="cantidad-ajustes"></span></summary>
+    <p class="small mt-2">Abre cada celda que quieras ajustar y pulsa <strong>Agregar al lote</strong>. Puedes corregir la duración y la nota antes de guardar todo.</p>
+    <form id="form-ajustes-en-lote" method="post">
+      {% csrf_token %}<input type="hidden" name="accion" value="tiempo_manual_lote">
+      <div id="filas-ajustes-en-lote"></div>
+      <button id="guardar-ajustes-en-lote" class="btn btn-primary" disabled>Guardar todos los ajustes</button>
+    </form>
+  </details>
+  {% endif %}
   <div class="table-responsive">
     <table class="table table-sm table-bordered align-middle text-nowrap">
       <thead><tr><th scope="col" class="position-sticky start-0">Técnico</th>
@@ -159,7 +170,8 @@
                 <input type="hidden" name="fecha" value="{{ dia|date:'Y-m-d' }}">
                 <label class="d-block">Duración manual <input class="form-control form-control-sm" name="tiempo" value="{{ tiempo_manual }}" placeholder="1:30" maxlength="8" required></label>
                 <label class="d-block mt-1">Nota <textarea class="form-control form-control-sm" name="nota" maxlength="1000" rows="2" required>{{ manual.nota|default:'' }}</textarea></label>
-                <button class="btn btn-primary btn-sm mt-2">Guardar</button>
+                <button class="btn btn-primary btn-sm mt-2">Guardar esta celda</button>
+                <button type="button" class="btn btn-outline-primary btn-sm mt-2" data-agregar-ajuste data-tecnico="{{ tecnico.nombre }}">Agregar al lote</button>
               </form>
               {% endif %}
             </details>
@@ -194,4 +206,67 @@
     </div>
   </section>
 </div></div>
+{% if puede_editar %}
+<script>
+(() => {
+    const panel = document.getElementById("ajustes-en-lote");
+    const filas = document.getElementById("filas-ajustes-en-lote");
+    const guardar = document.getElementById("guardar-ajustes-en-lote");
+    const cantidad = document.getElementById("cantidad-ajustes");
+    const lote = new Map();
+    function actualizar() {
+        cantidad.textContent = lote.size ? "(" + lote.size + ")" : "";
+        guardar.disabled = !lote.size;
+    }
+    document.querySelectorAll("[data-agregar-ajuste]").forEach(boton => {
+        boton.addEventListener("click", () => {
+            const origen = boton.form.elements;
+            const clave = origen.tecnico.value + ":" + origen.fecha.value;
+            const existente = lote.get(clave);
+            if (existente) {
+                panel.open = true;
+                existente.querySelector("[name=tiempo]").focus();
+                return;
+            }
+            if (lote.size >= 100) {
+                alert("Puedes guardar hasta 100 ajustes a la vez.");
+                return;
+            }
+            const fila = document.createElement("div");
+            fila.className = "d-flex flex-wrap gap-2 align-items-end border-bottom pb-2 mb-2";
+            const titulo = document.createElement("strong");
+            titulo.className = "w-100 small";
+            titulo.textContent = boton.dataset.tecnico + " · " + origen.fecha.value.split("-").reverse().join("/");
+            fila.append(titulo);
+            for (const nombre of ["tecnico", "fecha", "tiempo", "nota"]) {
+                const campo = origen[nombre].cloneNode(true);
+                campo.value = origen[nombre].value;
+                if (campo.type === "hidden") {
+                    fila.append(campo);
+                } else {
+                    const etiqueta = document.createElement("label");
+                    etiqueta.textContent = nombre === "tiempo" ? "Duración manual" : "Nota";
+                    etiqueta.append(campo);
+                    fila.append(etiqueta);
+                }
+            }
+            const quitar = document.createElement("button");
+            quitar.type = "button";
+            quitar.className = "btn btn-sm btn-outline-danger";
+            quitar.textContent = "Quitar";
+            quitar.addEventListener("click", () => {
+                lote.delete(clave);
+                fila.remove();
+                actualizar();
+            });
+            fila.append(quitar);
+            filas.append(fila);
+            lote.set(clave, fila);
+            panel.open = true;
+            actualizar();
+        });
+    });
+})();
+</script>
+{% endif %}
 {% endblock %}
