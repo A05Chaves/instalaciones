@@ -170,7 +170,7 @@
                 <input type="hidden" name="fecha" value="{{ dia|date:'Y-m-d' }}">
                 <label class="d-block">Duración manual <input class="form-control form-control-sm" name="tiempo" value="{{ tiempo_manual }}" placeholder="1:30" maxlength="8" required></label>
                 <label class="d-block mt-1">Nota <textarea class="form-control form-control-sm" name="nota" maxlength="1000" rows="2" required>{{ manual.nota|default:'' }}</textarea></label>
-                <button class="btn btn-primary btn-sm mt-2">Guardar esta celda</button>
+                <button class="btn btn-primary btn-sm mt-2" data-guardar-celda>Guardar esta celda</button>
                 <button type="button" class="btn btn-outline-primary btn-sm mt-2" data-agregar-ajuste data-tecnico="{{ tecnico.nombre }}">Agregar al lote</button>
               </form>
               {% endif %}
@@ -221,6 +221,7 @@
     document.querySelectorAll("[data-agregar-ajuste]").forEach(boton => {
         boton.addEventListener("click", () => {
             const origen = boton.form.elements;
+            const guardarCelda = boton.form.querySelector("[data-guardar-celda]");
             const clave = origen.tecnico.value + ":" + origen.fecha.value;
             const existente = lote.get(clave);
             if (existente) {
@@ -257,11 +258,17 @@
             quitar.addEventListener("click", () => {
                 lote.delete(clave);
                 fila.remove();
+                boton.disabled = false;
+                boton.textContent = "Agregar al lote";
+                guardarCelda.disabled = false;
                 actualizar();
             });
             fila.append(quitar);
             filas.append(fila);
             lote.set(clave, fila);
+            boton.disabled = true;
+            boton.textContent = "En el lote";
+            guardarCelda.disabled = true;
             panel.open = true;
             actualizar();
         });
