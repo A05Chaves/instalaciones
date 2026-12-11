@@ -2596,8 +2596,7 @@ def dashboard_instalaciones(request):
     exportar_eficiencia = request.GET.get("exportar_eficiencia") == "1"
     if seccion == "instalaciones":
         pasto = CuadroInsta.objects.filter(ciudad__iexact="PASTO", pvg__isnull=False).filter(
-            Q(fecha__date__range=(eficiencia_desde, eficiencia_hasta))
-            | Q(fecha__date__lt=eficiencia_desde, fecha_inicio__range=(eficiencia_desde, eficiencia_hasta))
+            fecha__date__range=(eficiencia_desde, eficiencia_hasta)
         )
         for pvg, ingreso, inicio, hora, estado, cliente, ciudad in pasto.values_list(
             "pvg", "fecha", "fecha_inicio", "hora_inicio", "estado", "cliente", "ciudad"
@@ -2629,8 +2628,8 @@ def dashboard_instalaciones(request):
     total_eficiencia = len(resultados_eficiencia)
     cumplen_eficiencia = sum(v == 2 for v in resultados_eficiencia.values())
     grafica_eficiencia = [
-        ("Cumplen (192 h o excepción)", cumplen_eficiencia, "success"),
-        ("Fuera de meta (> 192 h)", sum(v == 1 for v in resultados_eficiencia.values()), "danger"),
+        ("Cumplen (≤ 192 h)", cumplen_eficiencia, "success"),
+        ("No cumplen la meta", sum(v == 1 for v in resultados_eficiencia.values()), "danger"),
         ("Sin inicio registrado", sum(v == 0 for v in resultados_eficiencia.values()), "warning"),
     ]
     resumen_eficiencia = [

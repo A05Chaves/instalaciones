@@ -1,7 +1,6 @@
 from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 
-from django.db.models import Q
 from django.utils import timezone
 
 from app_instalaciones.models import CuadroInsta
@@ -14,10 +13,8 @@ def resultado_eficiencia(ingreso, inicio, hora, desde, ahora):
         return (None if previo else 0), instante, "Sin inicio registrado"
     if previo:
         return 2, instante, "Cumple (ingreso anterior al corte)"
-    if inicio < desde:
-        return 2, instante, "Cumple (inicio anterior al corte)"
     if instante < ingreso:
-        return 2, instante, "Cumple (inicio anterior al ingreso)"
+        return 1, instante, "Inicio anterior al ingreso"
     if instante - ingreso <= timedelta(hours=192):
         return 2, instante, "Cumple ≤ 192 h"
     return 1, instante, "Fuera de meta (> 192 h)"
@@ -55,10 +52,7 @@ def serie_mensual(hasta, ahora, ciudades=(), eficiencia=False):
         anio, mes = divmod(indice, 12)
         desde = date(anio, mes + 1, 1)
         cierre = min((desde.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1), hoy)
-        cohorte = registros.filter(
-            Q(fecha__date__range=(desde, cierre))
-            | Q(fecha__date__lt=desde, fecha_inicio__range=(desde, cierre))
-        )
+        cohorte = registros.filter(fecha__date__range=(desde, cierre))
         resultados = {}
         for pvg, ingreso, inicio, hora in cohorte.values_list("pvg", "fecha", "fecha_inicio", "hora_inicio"):
             resultado, _, _ = resultado_eficiencia(ingreso, inicio, hora, desde, ahora)
