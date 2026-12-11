@@ -2628,7 +2628,7 @@ def dashboard_instalaciones(request):
     total_eficiencia = len(resultados_eficiencia)
     cumplen_eficiencia = sum(v == 2 for v in resultados_eficiencia.values())
     grafica_eficiencia = [
-        ("Cumplen (≤ 192 h)", cumplen_eficiencia, "success"),
+        ("Cumplen (≤ 192 h o inicio previo)", cumplen_eficiencia, "success"),
         ("No cumplen la meta", sum(v == 1 for v in resultados_eficiencia.values()), "danger"),
         ("Sin inicio registrado", sum(v == 0 for v in resultados_eficiencia.values()), "warning"),
     ]

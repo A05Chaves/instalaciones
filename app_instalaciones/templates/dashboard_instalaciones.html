@@ -460,7 +460,7 @@ Dashboard Instalaciones
     <details name="indicadores-instalaciones" class="card shadow-sm mb-3" {% if request.GET.panel == 'eficiencia' %}open{% endif %}>
         <summary class="card-header fw-semibold">Eficiencia en instalaciones <small class="text-muted">· Pasto</small></summary>
         <div class="card-body">
-            <p>De los PVG de Pasto ingresados en el intervalo, cumplen los que iniciaron dentro de las 192 horas siguientes a su ingreso. Los PVG anulados se excluyen del cálculo.</p>
+            <p>De los PVG de Pasto ingresados en el intervalo, cumplen los que iniciaron dentro de las 192 horas siguientes a su ingreso o los que ya habían iniciado antes de registrarse. Los PVG anulados se excluyen del cálculo.</p>
             <div class="row g-3 align-items-center">
                 <div class="col-12 col-xl-8">
                     <form method="get" class="d-flex flex-wrap align-items-end gap-3">

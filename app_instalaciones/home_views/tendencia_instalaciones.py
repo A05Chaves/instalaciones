@@ -14,7 +14,7 @@ def resultado_eficiencia(ingreso, inicio, hora, desde, ahora):
     if previo:
         return 2, instante, "Cumple (ingreso anterior al corte)"
     if instante < ingreso:
-        return 1, instante, "Inicio anterior al ingreso"
+        return 2, instante, "Cumple (inicio anterior al ingreso)"
     if instante - ingreso <= timedelta(hours=192):
         return 2, instante, "Cumple ≤ 192 h"
     return 1, instante, "Fuera de meta (> 192 h)"
